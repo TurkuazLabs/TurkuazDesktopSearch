@@ -46,6 +46,9 @@ fn enumerates_fixture_parent_and_child() {
 
     assert_eq!(directory_ids.len(), 1, "fixture directory not unique");
     assert_eq!(child_parents.len(), 1, "fixture child not unique");
-    assert_eq!(child_parents[0], directory_ids[0], "parent identity mismatch");
+    assert_eq!(
+        child_parents[0], directory_ids[0],
+        "parent identity mismatch"
+    );
     assert!(enumerator.next_batch().unwrap().is_none());
 }
