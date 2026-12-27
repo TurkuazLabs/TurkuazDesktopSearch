@@ -1,0 +1,15 @@
+# SPDX-License-Identifier: MPL-2.0
+# Dosya Yolu: REPO_ROOT/crates/ntfs-indexer/Cargo.toml
+# Amac: NTFS adaptor paketini tanimlar.
+# Modul - TOML
+# Version: 0.1.0
+# Aciklama: Harici bagimlilik yok.
+# Bagimli Oldugu Katman: Build
+
+[package]
+name = "turkuaz-ntfs-indexer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false

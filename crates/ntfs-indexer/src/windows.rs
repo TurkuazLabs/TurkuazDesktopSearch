@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MPL-2.0
+// Dosya Yolu: REPO_ROOT/crates/ntfs-indexer/src/windows.rs
+// Amac: Windows NTFS kayitlarini salt okunur olarak getirir.
+// Modul - Rust
+// Version: 0.1.0
+// Aciklama: Sadece Win32 volume acma ve FSCTL_ENUM_USN_DATA.
+// Bagimli Oldugu Katman: Windows Kernel32
+
+use super::{decode_batch, Batch, DriveLetter};
+use std::ffi::c_void;
+use std::io;
+use std::mem::size_of;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::{ptr, slice};
+
+const GENERIC_READ: u32 = 0x8000_0000;
+const FILE_SHARE_READ: u32 = 1;
+const FILE_SHARE_WRITE: u32 = 2;
+const OPEN_EXISTING: u32 = 3;
+const DRIVE_REMOVABLE: u32 = 2;
+const DRIVE_FIXED: u32 = 3;
+const FSCTL_ENUM_USN_DATA: u32 = 0x0009_00b3;
+const ERROR_HANDLE_EOF: i32 = 38;
+const BUFFER_BYTES: usize = 256 * 1024;
+
+// MFT_ENUM_DATA_V0, as documented in winioctl.h.
+#[repr(C)]
+struct MftEnumData {
+    start_file_reference_number: u64,
+    low_usn: i64,
+    high_usn: i64,
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    fn GetDriveTypeW(root: *const u16) -> u32;
+    fn GetVolumeInformationW(
+        root: *const u16,
+        volume_name: *mut u16,
+        volume_name_size: u32,
+        volume_serial: *mut u32,
+        maximum_component_length: *mut u32,
+        filesystem_flags: *mut u32,
+        filesystem_name: *mut u16,
+        filesystem_name_size: u32,
+    ) -> i32;
+    fn CreateFileW(
+        name: *const u16,
+        desired_access: u32,
+        share_mode: u32,
+        security_attributes: *mut c_void,
+        creation_disposition: u32,
+        flags: u32,
+        template_file: RawHandle,
+    ) -> RawHandle;
+    fn DeviceIoControl(
+        device: RawHandle,
+        control_code: u32,
+        input: *mut c_void,
+        input_size: u32,
+        output: *mut c_void,
+        output_size: u32,
+        bytes_returned: *mut u32,
+        overlapped: *mut c_void,
+    ) -> i32;
+}
+
+#[derive(Clone, Copy)]
+enum State {
+    Active(u64),
+    Finished,
+    Failed,
+}
+
+/// Synchronous, read-only enumeration of an explicitly selected NTFS volume.
+///
+/// Opening a volume may require administrator access. This library never
+/// elevates privileges, creates a journal, starts a service, or scans
+/// automatically. Results are sensitive metadata and MUST NOT be exposed to
+/// an unprivileged client without an authorization layer.
+pub struct NtfsEnumerator {
+    drive: DriveLetter,
+    handle: OwnedHandle,
+    // Initialized, eight-byte-aligned storage reused across calls.
+    buffer: Vec<u64>,
+    state: State,
+}
+
+impl NtfsEnumerator {
+    /// Open a local drive for read-only metadata operations.
+    // @dev-id TDS-NTFS-002
+    // @purpose Restrict the device path and access rights before enumeration.
+    // @reason Avoid arbitrary device paths, network drives and write access.
+    // @contract Explicit drive selection; no elevation or journal creation.
+    pub fn open(drive: DriveLetter) -> io::Result<Self> {
+        let root = [drive.as_char() as u16, 58, 92, 0];
+        // SAFETY: root is a live, NUL-terminated UTF-16 drive root.
+        let drive_type = unsafe { GetDriveTypeW(root.as_ptr()) };
+        if !matches!(drive_type, DRIVE_FIXED | DRIVE_REMOVABLE) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "only local fixed or removable volumes are supported",
+            ));
+        }
+        let mut filesystem_name = [0_u16; 32];
+        // SAFETY: root is valid; the only non-null output names its full
+        // initialized array; all other outputs are optional.
+        let result = unsafe {
+            GetVolumeInformationW(
+                root.as_ptr(),
+                ptr::null_mut(),
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+                ptr::null_mut(),
+                filesystem_name.as_mut_ptr(),
+                filesystem_name.len() as u32,
+            )
+        };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        if !filesystem_name.starts_with(&[78, 84, 70, 83, 0]) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "only NTFS volumes are supported",
+            ));
+        }
+
+        let path = drive.device_path();
+        // SAFETY: path is NUL-terminated and all optional pointers are null.
+        // OPEN_EXISTING plus GENERIC_READ does not grant write access.
+        let raw = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                GENERIC_READ,
+                FILE_SHARE_READ | FILE_SHARE_WRITE,
+                ptr::null_mut(),
+                OPEN_EXISTING,
+                0,
+                ptr::null_mut(),
+            )
+        };
+        if raw == -1_isize as RawHandle || raw.is_null() {
+            return Err(io::Error::last_os_error());
+        }
+
+        // SAFETY: CreateFileW returned a new, valid, exclusively owned
+        // handle; ownership is transferred once and closed by OwnedHandle.
+        let handle = unsafe { OwnedHandle::from_raw_handle(raw) };
+        Ok(Self {
+            drive,
+            handle,
+            buffer: vec![0; BUFFER_BYTES / size_of::<u64>()],
+            state: State::Active(0),
+        })
+    }
+
+    /// The selected drive, not a durable volume identity across remounts.
+    pub fn drive(&self) -> DriveLetter {
+        self.drive
+    }
+
+    /// Read one page. Only the OS's end-of-enumeration status returns None.
+    ///
+    /// Drop the enumerator to stop between pages. Calls are synchronous;
+    /// in-flight kernel I/O cannot be cancelled through this API.
+    /// After any error, discard the incomplete enumeration and reopen.
+    // @dev-id TDS-NTFS-003
+    // @purpose Advance enumeration only after complete page validation.
+    // @reason Do not mistake incomplete or corrupt enumeration for success.
+    // @contract A failed enumeration is terminal; the caller discards partial data.
+    pub fn next_batch(&mut self) -> io::Result<Option<Batch>> {
+        let cursor = match self.state {
+            State::Active(cursor) => cursor,
+            State::Finished => return Ok(None),
+            State::Failed => {
+                return Err(io::Error::other("enumeration previously failed"));
+            }
+        };
+        match self.read_batch(cursor) {
+            Ok(Some(batch)) => {
+                self.state = State::Active(batch.next_cursor);
+                Ok(Some(batch))
+            }
+            Ok(None) => {
+                self.state = State::Finished;
+                Ok(None)
+            }
+            Err(error) => {
+                self.state = State::Failed;
+                Err(error)
+            }
+        }
+    }
+
+    fn read_batch(&mut self, cursor: u64) -> io::Result<Option<Batch>> {
+        let mut input = MftEnumData {
+            start_file_reference_number: cursor,
+            low_usn: 0,
+            high_usn: i64::MAX,
+        };
+        let mut returned = 0_u32;
+        // SAFETY: the volume handle is live, the C-layout input is initialized,
+        // the output points to BUFFER_BYTES of initialized aligned storage,
+        // returned is writable, and this is synchronous (no overlapped pointer).
+        // The sole control code enumerates metadata; it does not write the volume.
+        let result = unsafe {
+            DeviceIoControl(
+                self.handle.as_raw_handle(),
+                FSCTL_ENUM_USN_DATA,
+                ptr::from_mut(&mut input).cast(),
+                size_of::<MftEnumData>() as u32,
+                self.buffer.as_mut_ptr().cast(),
+                BUFFER_BYTES as u32,
+                &mut returned,
+                ptr::null_mut(),
+            )
+        };
+        if result == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error() == Some(ERROR_HANDLE_EOF) {
+                return Ok(None);
+            }
+            return Err(error);
+        }
+        let returned = returned as usize;
+        if returned > BUFFER_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "driver returned an invalid output length",
+            ));
+        }
+        // SAFETY: all buffer bytes are initialized; length is validated
+        // against its allocation, and no mutable access occurs in decode_batch.
+        let bytes = unsafe { slice::from_raw_parts(self.buffer.as_ptr().cast::<u8>(), returned) };
+        decode_batch(bytes, cursor).map(Some)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::mem::offset_of;
+
+    #[test]
+    fn mft_enum_data_v0_has_expected_abi() {
+        assert_eq!(size_of::<MftEnumData>(), 24);
+        assert_eq!(offset_of!(MftEnumData, start_file_reference_number), 0);
+        assert_eq!(offset_of!(MftEnumData, low_usn), 8);
+        assert_eq!(offset_of!(MftEnumData, high_usn), 16);
+    }
+}

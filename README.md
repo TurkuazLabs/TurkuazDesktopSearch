@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/README.md
 Amac: Proje kimligi ve gelistirme baslangici.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.01 aday bilgisi.
+Aciklama: P0.02 aday bilgisi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -13,7 +13,7 @@ A privacy-first, offline desktop search project targeting Windows 10 and 11.
 
 ## Development status
 
-P0.01 is an early Rust library prototype. It searches file names in an in-memory index populated by the caller. It does not scan disks, use NTFS MFT or USN Journal, start a service, send telemetry, or provide a desktop executable yet.
+P0.02 adds a separate, read-only NTFS metadata enumeration adapter to the existing portable Rust search prototype. It uses documented Windows APIs to read MFT-derived records in bounded pages from an explicitly selected NTFS drive. The search core remains unchanged; path reconstruction, access filtering, the compact index, incremental USN Journal tracking and a desktop executable are not implemented yet. No automatic disk scans, privilege elevation, service, or telemetry.
 
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
@@ -28,7 +28,7 @@ cargo build --workspace --locked
 cargo test --workspace --locked
 ```
 
-No dependencies beyond the Rust standard library. Windows and Linux CI are configured for the portable core; Windows disk indexing requires separate native testing.
+No dependencies beyond the Rust standard library. Windows and Linux CI exercise the portable core and synthetic NTFS record decoder; Windows CI also compiles the native adapter and checks its ABI. Live volume enumeration is opt-in and not part of the default CI. See the [NTFS fixture test protocol](docs/ntfs-enumeration.md).
 
 ## License
 

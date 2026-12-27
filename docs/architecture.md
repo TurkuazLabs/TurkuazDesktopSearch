@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/docs/architecture.md
 Amac: Arama motoru mimarisini ve risk sinirlarini tanimlar.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.01 tasarim kaydi.
+Aciklama: P0.02 tasarim kaydi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -15,10 +15,10 @@ Bagimli Oldugu Katman: Documentation
 
 The prototype allocates one folded name per entry and a full path per entry, retaining duplicates. It is a correctness baseline, not a compact or tuned index. Matching uses Rust Unicode lowercasing; it is not full Unicode case folding or Turkish locale-specific matching. Non-Unicode filenames may use replacement characters for matching, while the returned path is preserved without lossy conversion.
 
-## Planned boundaries
+`ntfs-indexer` is now an independent workspace member. Its safe portable decoder validates the V2.0 record lengths, filename bounds and enumeration progress; raw UTF-16 names and full 64-bit file/parent references are preserved. The Windows-only adapter opens an explicitly selected local NTFS volume with read-only access, owns the handle, and reuses a 256 KiB I/O buffer. Each page is validated before it is returned; errors terminate that enumeration. No raw-sector parser or journal creation. See [NTFS enumeration](ntfs-enumeration.md).
 
-- `ntfs-indexer`: read-only Windows volume enumeration via documented Windows APIs; no raw disk parser in the initial design.
-- `search-index`: stable file identity, parent links, compact name storage, snapshot versioning and benchmark-driven lookup.
+## Planned boundaries
+- `search-index`: volume-scoped identity beyond one session, safe parent/path resolution, compact name storage, snapshot versioning and benchmark-driven lookup.
 - `search-service`: explicit privilege separation, authorized access to results, journal checkpoints and safe rebuilds on gaps.
 - `desktop-ui`: one canonical Windows desktop application with cancellation and virtualized results.
 

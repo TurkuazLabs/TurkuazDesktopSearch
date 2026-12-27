@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: MPL-2.0
 # Dosya Yolu: REPO_ROOT/.github/workflows/ci.yml
-# Amac: Portable Rust testlerini calistirir.
+# Amac: Rust cekirdek ve NTFS adaptor testlerini calistirir.
 # Modul - YAML
 # Version: 0.1.0
 # Aciklama: Windows ve Linux dogrulama kapisi.

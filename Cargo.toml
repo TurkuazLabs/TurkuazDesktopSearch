@@ -7,7 +7,7 @@
 # Bagimli Oldugu Katman: Build
 
 [workspace]
-members = ["crates/search-core"]
+members = ["crates/search-core", "crates/ntfs-indexer"]
 resolver = "2"
 
 [workspace.package]
