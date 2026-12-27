@@ -1,0 +1,25 @@
+<!--
+Dosya Yolu: REPO_ROOT/docs/roadmap.md
+Amac: Gelistirme asamalarini izler.
+Modul - Markdown
+Version: 0.1.0
+Aciklama: P0.01 hedef listesi.
+Bagimli Oldugu Katman: Documentation
+-->
+
+# Roadmap
+
+| Stage | Scope | State |
+| --- | --- | --- |
+| P0.01 | Portable Rust baseline, tests, architecture | Candidate |
+| P0.02 | Native NTFS enumeration and file identity | Planned |
+| P0.03 | Compact index and reproducible search benchmarks | Planned |
+| P0.04 | USN Journal tracking, restart recovery and rebuild | Planned |
+| P0.05 | Original desktop UI and privilege boundary | Planned |
+| P0.06 | Persistent snapshots and fast startup | Planned |
+| P0.07 | Filters, Unicode and Turkish search behavior | Planned |
+| P0.08 | Optional non-NTFS and network folders | Planned |
+| P0.09 | Security, Windows runtime and performance acceptance | Planned |
+| P0.10 | Installer/portable test packaging | Planned |
+
+Content search and optional local semantic search are later modules, not required dependencies of file-name search. No release is authorized by this document.

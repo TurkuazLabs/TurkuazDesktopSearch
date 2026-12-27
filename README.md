@@ -1,18 +1,35 @@
 <!--
 Dosya Yolu: REPO_ROOT/README.md
-Amac: Projenin kimligini ve baslangic durumunu tanimlar.
+Amac: Proje kimligi ve gelistirme baslangici.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.01 ilk depo kaydi.
+Aciklama: P0.01 aday bilgisi.
 Bagimli Oldugu Katman: Documentation
 -->
 
 # Turkuaz Desktop Search
 
-A privacy-first, offline desktop search project for Windows 10 and 11.
+A privacy-first, offline desktop search project targeting Windows 10 and 11.
 
-The initial goal is a fast, reusable Rust file-search engine with an independent desktop interface. NTFS indexing, change tracking, file content search and performance benchmarks are planned, not yet implemented.
+## Development status
 
-**Status:** Early development (P0.01). No binary, benchmark result or production release is available.
+P0.01 is an early Rust library prototype. It searches file names in an in-memory index populated by the caller. It does not scan disks, use NTFS MFT or USN Journal, start a service, send telemetry, or provide a desktop executable yet.
 
-**Licensing:** A distribution license will be added after the maintainer confirms the choice. Repository visibility alone does not grant an open-source license.
+See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
+
+## Developer checks
+
+Install Rust 1.85.1 with rustfmt and Clippy, then run from the source root:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo build --workspace --locked
+cargo test --workspace --locked
+```
+
+No dependencies beyond the Rust standard library. Windows and Linux CI are configured for the portable core; Windows disk indexing requires separate native testing.
+
+## License
+
+License selection is pending maintainer approval. Public repository visibility alone does not grant an open-source license. No production release is available.
