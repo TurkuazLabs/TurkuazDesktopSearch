@@ -15,4 +15,5 @@ Bagimli Oldugu Katman: Documentation
 - Do not add telemetry, remote indexing, privileged services, dependencies or installation side effects without an explicit design decision. Never include real personal filenames, secrets or machine-specific paths in tests or diagnostic reports.
 - Keep tests synthetic and report the actual commands and results separately from CI and Windows runtime evidence.
 - The maintainer applies BURAK DEV STANDARD v3.6.0. Its private source material is not distributed through this public repository.
-- Use one scoped feature branch and a draft PR until tests are verified. Do not merge, tag, create a release or choose a license without maintainer authorization.
+- Project-authored source is MPL-2.0; preserve its SPDX notices, upstream licenses, and the source-distribution requirements of MPL. Do not relicense third-party material or imply a trademark grant.
+- Use one scoped feature branch and a draft PR until tests are verified. Do not merge, tag, create a release or change the selected license without maintainer authorization.

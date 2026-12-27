@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Dosya Yolu: REPO_ROOT/crates/search-core/src/lib.rs
 // Amac: Bellekte dosya adi aramasi saglar.
 // Modul - Rust
@@ -39,10 +40,7 @@ impl SearchIndex {
             return false;
         };
         let folded_name = name.to_string_lossy().to_lowercase();
-        self.entries.push(Entry {
-            path,
-            folded_name,
-        });
+        self.entries.push(Entry { path, folded_name });
         true
     }
 

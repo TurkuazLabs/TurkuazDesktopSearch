@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Dosya Yolu: REPO_ROOT/Cargo.toml
 # Amac: Rust workspace paket kontratini tanimlar.
 # Modul - TOML
@@ -13,3 +14,4 @@ resolver = "2"
 version = "0.1.0"
 edition = "2021"
 rust-version = "1.85"
+license = "MPL-2.0"

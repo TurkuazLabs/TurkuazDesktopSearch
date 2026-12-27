@@ -32,4 +32,4 @@ No dependencies beyond the Rust standard library. Windows and Linux CI are confi
 
 ## License
 
-License selection is pending maintainer approval. Public repository visibility alone does not grant an open-source license. No production release is available.
+Project-authored source code and build configurations are licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE). Modifications to MPL-covered source files distributed to recipients remain under MPL-2.0. Independent modules and third-party material retain their respective terms. Trademark rights are not granted by this license. No production release is available.

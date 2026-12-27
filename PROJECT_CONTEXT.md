@@ -19,7 +19,8 @@ Bagimli Oldugu Katman: Documentation
 | ACCEPTANCE | Build, format, Clippy and synthetic unit tests on Windows and Linux |
 | IN_SCOPE | Portable library, project documentation, test workflow |
 | NON_GOALS | Raw disk access, USN Journal, persistent index, privileged service, GUI, installer, release, production performance claims |
-| BLOCKERS | License pending; Windows filesystem integration and real performance not tested |
+| License | MPL-2.0 for project-authored source and build configs; maintainer selected 2026-12-28 |
+| BLOCKERS | Windows filesystem integration and real performance not tested |
 | REPO_BRANCH | P0.01 feature branch targeting main |
 
 ## Privacy and security
