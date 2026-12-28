@@ -14,7 +14,7 @@ use crate::path::{self, CandidateError, CandidatePath, PathLimits, ReferenceLook
 use crate::{FileReference, Record};
 use std::collections::HashMap;
 use std::io;
-use turkuaz_search_core::VolumeIndex;
+use turkuaz_search_core::{MatchVisit, VolumeIndex};
 
 fn rebuild(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -115,6 +115,26 @@ impl LiveCatalogue {
     }
 
     pub(crate) fn search(&self, query: &str, limit: usize) -> io::Result<Vec<LiveEntryRef<'_>>> {
+        let mut results = Vec::new();
+        self.visit_matches(
+            if limit == 0 { "" } else { query },
+            || false,
+            |entry| {
+                results.push(entry);
+                results.len() < limit
+            },
+        )?;
+        Ok(results)
+    }
+
+    /// Visit the same current entries as raw search, without pre-limiting
+    /// matches or exposing shadowed base records to the consumer.
+    pub(crate) fn visit_matches<'a>(
+        &'a self,
+        query: &str,
+        mut cancelled: impl FnMut() -> bool,
+        mut visit: impl FnMut(LiveEntryRef<'a>) -> bool,
+    ) -> io::Result<MatchVisit> {
         if self.state == State::Invalid {
             return Err(rebuild("live catalogue invalid; rebuild required"));
         }
@@ -124,38 +144,41 @@ impl LiveCatalogue {
                 "live catalogue is not ready; refresh or rebuild",
             ));
         }
-        if query.is_empty() || limit == 0 {
-            return Ok(Vec::new());
+        let outcome = self.base.visit_matches(query, &mut cancelled, |entry| {
+            self.edits.contains_key(&entry.file)
+                || visit(LiveEntryRef {
+                    file: entry.file,
+                    parent: entry.parent,
+                    attributes: entry.attributes,
+                    name: entry.name,
+                })
+        });
+        if outcome != MatchVisit::Complete || query.is_empty() {
+            return Ok(outcome);
         }
-        // Suppress every changed reference before limiting base results.
-        let mut results: Vec<_> = self
-            .base
-            .search_where(query, limit, |entry| !self.edits.contains_key(&entry.file))
-            .into_iter()
-            .map(|entry| LiveEntryRef {
-                file: entry.file,
-                parent: entry.parent,
-                attributes: entry.attributes,
-                name: entry.name,
-            })
-            .collect();
         let folded = query.to_lowercase();
-        for file in &self.order {
-            if results.len() == limit {
-                break;
+        for (ordinal, file) in self.order.iter().enumerate() {
+            if ordinal % 256 == 0 && cancelled() {
+                return Ok(MatchVisit::Cancelled);
             }
             if let Change::Present(edit) = &self.edits[file] {
-                if edit.folded.contains(folded.as_str()) {
-                    results.push(LiveEntryRef {
+                if edit.folded.contains(folded.as_str())
+                    && !visit(LiveEntryRef {
                         file: *file,
                         parent: edit.parent,
                         attributes: edit.attributes,
                         name: &edit.name,
-                    });
+                    })
+                {
+                    return Ok(MatchVisit::Stopped);
                 }
             }
         }
-        Ok(results)
+        Ok(if cancelled() {
+            MatchVisit::Cancelled
+        } else {
+            MatchVisit::Complete
+        })
     }
 
     fn find(&self, file: FileReference) -> Option<LiveEntryRef<'_>> {

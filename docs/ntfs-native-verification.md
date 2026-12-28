@@ -66,7 +66,7 @@ publication under another user are still unverified. NTFS serial and GUID
 are not a cryptographic volume identity.
 
 No privileged service, IPC, impersonation of another user, or GUI access
-to the raw catalogue is introduced. A future publication boundary must
+to the raw catalogue is introduced. P0.05e adds a bounded current-process result collector; it is not a cross-user publication boundary. See [result publication](ntfs-result-publication.md). A future requester publication boundary must
 authenticate the requester, run the required checks in the verified
 requester's security context without privilege bypass, enforce cancellation
 and bounded candidate traversal, authorize before counting or disclosure,

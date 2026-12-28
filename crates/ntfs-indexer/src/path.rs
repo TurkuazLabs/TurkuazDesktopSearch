@@ -69,6 +69,13 @@ pub struct PathLimits {
     pub max_relative_units: usize,
 }
 
+impl PathLimits {
+    pub(crate) fn valid(self) -> bool {
+        (1..=MAX_DEPTH).contains(&self.max_depth)
+            && (1..=MAX_RELATIVE_UNITS).contains(&self.max_relative_units)
+    }
+}
+
 impl Default for PathLimits {
     fn default() -> Self {
         Self {
@@ -208,9 +215,7 @@ pub(crate) fn resolve<'a>(
     limits: PathLimits,
     mut lookup: impl FnMut(FileReference) -> Option<LiveEntryRef<'a>>,
 ) -> Result<CandidatePath<'a>, CandidateError> {
-    if !(1..=MAX_DEPTH).contains(&limits.max_depth)
-        || !(1..=MAX_RELATIVE_UNITS).contains(&limits.max_relative_units)
-    {
+    if !limits.valid() {
         return Err(CandidateError::InvalidLimits);
     }
     if root == file {

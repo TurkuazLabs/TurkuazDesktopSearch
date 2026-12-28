@@ -11,7 +11,9 @@
 #![forbid(unsafe_code)]
 
 mod compact;
-pub use compact::{EntryRef, IndexError, IndexLimit, IndexLimits, VolumeIndex, VolumeIndexBuilder};
+pub use compact::{
+    EntryRef, IndexError, IndexLimit, IndexLimits, MatchVisit, VolumeIndex, VolumeIndexBuilder,
+};
 
 use std::path::{Path, PathBuf};
 

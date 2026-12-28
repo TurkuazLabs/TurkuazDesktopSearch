@@ -14,6 +14,7 @@ use crate::journal::{
 };
 use crate::live::{DeltaLimits, LiveCatalogue, LiveEntryRef, RefreshStatus};
 use crate::path::{CandidateError, CandidatePath, PathLimits};
+use crate::publication::{self, PublicationError, PublicationLimits, PublishedResults};
 use crate::verification::VerificationError;
 use std::ffi::c_void;
 use std::io;
@@ -451,6 +452,33 @@ impl LiveNtfsIndex {
             .catalogue
             .resolve_candidate(binding.reference(), file, limits)?;
         access::verify_current_user(binding, &candidate, cancel)
+    }
+
+    /// Search only for the current non-elevated process. Return owned relative
+    /// UTF-16 paths after native verification, never raw candidate metadata.
+    /// Results are bounded and best effort, not a cross-user broker response.
+    pub fn search_current_user(
+        &self,
+        query: &str,
+        limits: PublicationLimits,
+        cancel: &AtomicBool,
+    ) -> Result<PublishedResults, PublicationError> {
+        access::require_normal_user().map_err(|_| PublicationError::Unavailable)?;
+        let binding = self
+            .bound_root
+            .as_ref()
+            .ok_or(PublicationError::Unavailable)?;
+        let results = publication::publish(
+            &self.catalogue,
+            binding.reference(),
+            query,
+            limits,
+            cancel,
+            |candidate| access::verify_current_user(binding, candidate, cancel),
+        )?;
+        access::require_normal_user().map_err(|_| PublicationError::Unavailable)?;
+        publication::check_cancel(cancel)?;
+        Ok(results)
     }
 
     /// Estimated additional retained lookup storage, excluding allocator overhead.

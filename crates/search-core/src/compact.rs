@@ -84,6 +84,14 @@ pub struct EntryRef<'a> {
     pub name: &'a [u16],
 }
 
+/// Outcome of a bounded streaming match traversal.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MatchVisit {
+    Complete,
+    Stopped,
+    Cancelled,
+}
+
 /// Immutable file-name index scoped to one caller-selected volume session.
 /// Duplicate references and insertion order are retained, not conflated.
 #[derive(Default)]
@@ -254,26 +262,61 @@ impl VolumeIndex {
         if query.is_empty() || limit == 0 {
             return Vec::new();
         }
+        let mut results = Vec::new();
+        self.visit_matches(
+            query,
+            || false,
+            |entry| {
+                if include(&entry) {
+                    results.push(entry);
+                }
+                results.len() < limit
+            },
+        );
+        results
+    }
+
+    /// Visit raw exact matches without collecting a candidate vector.
+    /// Return false from the visitor to stop. Cancellation is checked even
+    /// when there are no matches, at most 256 records apart.
+    // @dev-id TDS-SEARCH-003
+    // @purpose Stream exact candidates to a bounded consumer.
+    // @reason Avoid allocating or prematurely limiting unverified matches.
+    // @contract Raw metadata only; no filesystem authorization here.
+    pub fn visit_matches<'a>(
+        &'a self,
+        query: &str,
+        mut cancelled: impl FnMut() -> bool,
+        mut visit: impl FnMut(EntryRef<'a>) -> bool,
+    ) -> MatchVisit {
+        if cancelled() {
+            return MatchVisit::Cancelled;
+        }
+        if query.is_empty() {
+            return MatchVisit::Complete;
+        }
         let folded = query.to_lowercase();
         let grams = gram_mask(folded.as_bytes());
-        let mut results = Vec::new();
         let mut start = 0;
         for (ordinal, key) in self.keys.iter().enumerate() {
+            if ordinal % 256 == 0 && cancelled() {
+                return MatchVisit::Cancelled;
+            }
             let end = key.folded_end as usize;
             if key.grams & grams == grams && self.folded_names[start..end].contains(folded.as_str())
             {
-                // Both vectors grow together; ordinal is valid in metadata.
                 let entry = self.get(ordinal).expect("index invariant");
-                if include(&entry) {
-                    results.push(entry);
-                    if results.len() == limit {
-                        break;
-                    }
+                if !visit(entry) {
+                    return MatchVisit::Stopped;
                 }
             }
             start = end;
         }
-        results
+        if cancelled() {
+            MatchVisit::Cancelled
+        } else {
+            MatchVisit::Complete
+        }
     }
 
     /// Estimated owned storage from vector/string capacities plus the

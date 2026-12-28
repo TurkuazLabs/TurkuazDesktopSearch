@@ -472,13 +472,14 @@ fn walk(
 ) -> Result<()> {
     cancelled(cancel)?;
     check_identity(
-        identity(&root)?,
+        identity(&root).map_err(|_| VerificationError::InvalidVolumeRoot)?,
         expected.volume_serial,
         candidate.root(),
         true,
-    )?;
+    )
+    .map_err(|_| VerificationError::InvalidVolumeRoot)?;
     if expected.file != candidate.root() {
-        return Err(VerificationError::IdentityMismatch);
+        return Err(VerificationError::InvalidVolumeRoot);
     }
     let mut handles = Vec::new();
     handles
@@ -510,11 +511,12 @@ fn walk(
         )?;
     }
     check_identity(
-        identity(&handles[0])?,
+        identity(&handles[0]).map_err(|_| VerificationError::InvalidVolumeRoot)?,
         expected.volume_serial,
         candidate.root(),
         true,
-    )?;
+    )
+    .map_err(|_| VerificationError::InvalidVolumeRoot)?;
     cancelled(cancel)
 }
 
@@ -525,7 +527,8 @@ pub(super) fn verify_current_user(
 ) -> Result<()> {
     cancelled(cancel)?;
     require_normal_user()?;
-    let root = open_guid_root(&binding.guid, true)?;
+    let root =
+        open_guid_root(&binding.guid, true).map_err(|_| VerificationError::InvalidVolumeRoot)?;
     if final_guid(&root)? != binding.guid {
         return Err(VerificationError::InvalidVolumeRoot);
     }

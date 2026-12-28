@@ -235,3 +235,59 @@ fn applies_overlay_filter_before_result_limit() {
     assert_eq!(results.len(), 1);
     assert_eq!(results[0].file, 11);
 }
+
+#[test]
+fn streaming_matches_preserve_order_and_stop_without_collecting() {
+    let mut builder = VolumeIndexBuilder::new(limits());
+    add(&mut builder, 1, "Alpha.txt");
+    add(&mut builder, 2, "other.bin");
+    add(&mut builder, 3, "ALPHA2.txt");
+    let index = builder.finish();
+    let mut observed = Vec::new();
+    assert_eq!(
+        index.visit_matches(
+            "alpha",
+            || false,
+            |entry| {
+                observed.push(entry.ordinal);
+                true
+            },
+        ),
+        MatchVisit::Complete
+    );
+    assert_eq!(observed, [0, 2]);
+    assert_eq!(
+        index.visit_matches("alpha", || false, |_| false),
+        MatchVisit::Stopped
+    );
+}
+
+#[test]
+fn streaming_checks_cancellation_even_without_matching_records() {
+    let mut builder = VolumeIndexBuilder::new(IndexLimits {
+        max_records: 1024,
+        max_name_units: 10_000,
+        max_folded_bytes: 10_000,
+    });
+    for file in 0..1024 {
+        add(&mut builder, file, "sample");
+    }
+    let index = builder.finish();
+    let mut polls = 0;
+    assert_eq!(
+        index.visit_matches(
+            "absent",
+            || {
+                polls += 1;
+                polls >= 3
+            },
+            |_| panic!("nonmatching record visited"),
+        ),
+        MatchVisit::Cancelled
+    );
+    assert_eq!(polls, 3);
+    assert_eq!(
+        index.visit_matches("", || true, |_| panic!("empty query visited")),
+        MatchVisit::Cancelled
+    );
+}

@@ -802,3 +802,290 @@ fn benchmark_candidate_paths() {
         catalogue.reference_lookup_bytes(), build.as_secs_f64() * 1000.0, p95.as_secs_f64() * 1000.0,
     );
 }
+
+mod publication {
+    use super::*;
+    use crate::path::CandidatePath;
+    use crate::publication::{publish, PublicationError, PublicationLimits, PublishedResults};
+    use crate::verification::VerificationError;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    fn fixture() -> LiveCatalogue {
+        let mut builder = VolumeIndexBuilder::new(IndexLimits {
+            max_records: 20,
+            max_name_units: 1000,
+            max_folded_bytes: 1000,
+        });
+        for (file, parent, attributes, name) in [
+            (PATH_ROOT, PATH_ROOT, 0x10, "."),
+            (1, PATH_ROOT, 0, "denied.txt"),
+            (2, 99, 0, "missing.txt"),
+            (3, PATH_ROOT, 0x400, "reparse.txt"),
+            (4, PATH_ROOT, 0, "keep.txt"),
+            (5, PATH_ROOT, 0, "delete.txt"),
+            (6, PATH_ROOT, 0, "old.txt"),
+        ] {
+            builder
+                .push(file, parent, attributes, &name.encode_utf16().collect::<Vec<_>>())
+                .unwrap();
+        }
+        LiveCatalogue::new(builder.finish(), INITIAL, delta_limits()).unwrap()
+    }
+
+    fn ready() -> LiveCatalogue {
+        let mut catalogue = fixture();
+        let mut changes = source(
+            vec![info(200), info(200)],
+            vec![(
+                100,
+                page(
+                    200,
+                    vec![
+                        event(5, PATH_ROOT, 101, FILE_DELETE, "delete.txt"),
+                        event(6, PATH_ROOT, 102, RENAME_OLD_NAME, "old.txt"),
+                        event(6, PATH_ROOT, 103, RENAME_NEW_NAME, "ÇÖZÜM.txt"),
+                        event(7, PATH_ROOT, 104, FILE_CREATE, "new.txt"),
+                    ],
+                ),
+            )],
+        );
+        assert_eq!(
+            catalogue.refresh(&mut changes, 1, || false).unwrap(),
+            RefreshStatus::CaughtUp
+        );
+        catalogue
+    }
+
+    fn run(
+        catalogue: &LiveCatalogue,
+        query: &str,
+        limits: PublicationLimits,
+        cancel: &AtomicBool,
+        verify: impl FnMut(&CandidatePath<'_>) -> Result<(), VerificationError>,
+    ) -> Result<PublishedResults, PublicationError> {
+        publish(catalogue, FileReference(PATH_ROOT), query, limits, cancel, verify)
+    }
+
+    fn names(results: &PublishedResults) -> Vec<String> {
+        results
+            .paths()
+            .iter()
+            .map(|path| String::from_utf16(path).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn denied_and_invalid_candidates_do_not_consume_result_slots() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        let mut observed = Vec::new();
+        let result = run(
+            &catalogue,
+            ".txt",
+            PublicationLimits {
+                max_results: 2,
+                ..PublicationLimits::default()
+            },
+            &cancel,
+            |path| {
+                let file = path.components().last().unwrap().file.0;
+                observed.push(file);
+                if file == 1 {
+                    Err(VerificationError::AccessDenied)
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap();
+        // Missing parent and reparse never reach native verification; renamed
+        // base and tombstone are suppressed; delta rows retain insertion order.
+        assert_eq!(observed, [1, 4, 6]);
+        assert_eq!(names(&result), ["keep.txt", "ÇÖZÜM.txt"]);
+    }
+
+    #[test]
+    fn denied_rows_and_no_matches_have_the_same_empty_result_shape() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        for query in ["denied", "not-present"] {
+            let result = run(
+                &catalogue,
+                query,
+                PublicationLimits::default(),
+                &cancel,
+                |_| Err(VerificationError::AccessDenied),
+            )
+            .unwrap();
+            assert!(result.paths().is_empty());
+        }
+    }
+
+    #[test]
+    fn work_budget_counts_invalid_and_denied_current_matches() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        let mut calls = 0;
+        let result = run(
+            &catalogue,
+            ".txt",
+            PublicationLimits {
+                max_candidates: 3,
+                ..PublicationLimits::default()
+            },
+            &cancel,
+            |_| {
+                calls += 1;
+                Err(VerificationError::AccessDenied)
+            },
+        )
+        .unwrap();
+        assert_eq!(calls, 1);
+        assert!(result.paths().is_empty());
+    }
+
+    #[test]
+    fn total_path_budget_stops_at_whole_verified_rows() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        let result = run(
+            &catalogue,
+            ".txt",
+            PublicationLimits {
+                max_result_units: 8,
+                ..PublicationLimits::default()
+            },
+            &cancel,
+            |path| {
+                if path.components().last().unwrap().file.0 == 1 {
+                    Err(VerificationError::AccessDenied)
+                } else {
+                    Ok(())
+                }
+            },
+        )
+        .unwrap();
+        assert_eq!(names(&result), ["keep.txt"]);
+    }
+
+    #[test]
+    fn fatal_verification_errors_discard_previously_verified_rows() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        for error in [
+            VerificationError::NotNormalUser,
+            VerificationError::InvalidVolumeRoot,
+            VerificationError::UnboundRoot,
+            VerificationError::Allocation,
+            VerificationError::Cancelled,
+        ] {
+            let mut calls = 0;
+            let result = run(
+                &catalogue,
+                ".txt",
+                PublicationLimits::default(),
+                &cancel,
+                |_| {
+                    calls += 1;
+                    if calls == 1 {
+                        Ok(())
+                    } else {
+                        Err(error)
+                    }
+                },
+            );
+            assert_eq!(calls, 2);
+            assert_eq!(
+                result.err(),
+                Some(if error == VerificationError::Cancelled {
+                    PublicationError::Cancelled
+                } else {
+                    PublicationError::Unavailable
+                })
+            );
+        }
+    }
+
+    #[test]
+    fn cancellation_after_first_verified_row_discards_the_batch() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        let mut calls = 0;
+        let result = run(
+            &catalogue,
+            ".txt",
+            PublicationLimits::default(),
+            &cancel,
+            |_| {
+                calls += 1;
+                if calls == 2 {
+                    cancel.store(true, Ordering::Relaxed);
+                }
+                Ok(())
+            },
+        );
+        assert_eq!(calls, 2);
+        assert_eq!(result.err(), Some(PublicationError::Cancelled));
+    }
+
+    #[test]
+    fn rejects_invalid_bounds_and_query_before_verification() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        let default = PublicationLimits::default();
+        for limits in [
+            PublicationLimits { max_results: 0, ..default },
+            PublicationLimits { max_results: 1001, ..default },
+            PublicationLimits { max_candidates: 0, ..default },
+            PublicationLimits { max_candidates: 10_001, ..default },
+            PublicationLimits { max_result_units: 0, ..default },
+            PublicationLimits { max_result_units: usize::MAX, ..default },
+            PublicationLimits {
+                path: PathLimits { max_depth: 0, ..default.path },
+                ..default
+            },
+        ] {
+            assert_eq!(
+                run(&catalogue, ".txt", limits, &cancel, |_| panic!("invalid request verified")).err(),
+                Some(PublicationError::InvalidRequest)
+            );
+        }
+        assert_eq!(
+            run(&catalogue, &"q".repeat(1025), default, &cancel, |_| panic!("oversized query verified")).err(),
+            Some(PublicationError::InvalidRequest)
+        );
+    }
+
+    #[test]
+    fn pending_and_invalid_catalogues_do_not_publish() {
+        let mut catalogue = fixture();
+        let cancel = AtomicBool::new(false);
+        let limits = PublicationLimits::default();
+        assert_eq!(
+            run(&catalogue, ".txt", limits, &cancel, |_| panic!("pending catalogue verified")).err(),
+            Some(PublicationError::Unavailable)
+        );
+        let mut changes = source(
+            vec![info(200), info(200)],
+            vec![(100, page(200, vec![event(1, PATH_ROOT, 101, HARD_LINK_CHANGE, "denied.txt")]))],
+        );
+        assert!(catalogue.refresh(&mut changes, 1, || false).is_err());
+        assert_eq!(
+            run(&catalogue, ".txt", limits, &cancel, |_| panic!("invalid catalogue verified")).err(),
+            Some(PublicationError::Unavailable)
+        );
+    }
+
+    #[test]
+    fn empty_query_verifies_nothing_and_bad_root_fails_closed() {
+        let catalogue = ready();
+        let cancel = AtomicBool::new(false);
+        let limits = PublicationLimits::default();
+        assert!(run(&catalogue, "", limits, &cancel, |_| panic!("empty query verified"))
+            .unwrap().paths().is_empty());
+        assert_eq!(
+            publish(&catalogue, FileReference(99), ".txt", limits, &cancel, |_| panic!("bad root verified")).err(),
+            Some(PublicationError::Unavailable)
+        );
+    }
+}

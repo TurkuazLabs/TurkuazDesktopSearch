@@ -19,6 +19,8 @@ mod journal;
 mod live;
 #[cfg(any(windows, test))]
 mod path;
+#[cfg(any(windows, test))]
+mod publication;
 mod record;
 #[cfg(any(windows, test))]
 mod snapshot;
@@ -35,6 +37,8 @@ pub use journal::JournalCheckpoint;
 pub use live::{DeltaLimits, LiveEntryRef, RefreshStatus};
 #[cfg(windows)]
 pub use path::{CandidateComponent, CandidateError, CandidatePath, PathLimits};
+#[cfg(windows)]
+pub use publication::{PublicationError, PublicationLimits, PublishedResults};
 #[cfg(windows)]
 pub use verification::VerificationError;
 #[cfg(windows)]
