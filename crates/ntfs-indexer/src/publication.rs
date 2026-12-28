@@ -124,6 +124,59 @@ fn verification_failure(error: VerificationError) -> Result<(), PublicationError
     }
 }
 
+struct Collector<'a> {
+    catalogue: &'a LiveCatalogue,
+    root: FileReference,
+    limits: PublicationLimits,
+    cancel: &'a AtomicBool,
+    paths: Vec<Vec<u16>>,
+    units: usize,
+    examined: usize,
+    output_full: bool,
+}
+
+impl Collector<'_> {
+    fn attempt(
+        &mut self,
+        file: FileReference,
+        verify: &mut impl FnMut(&CandidatePath<'_>) -> Result<(), VerificationError>,
+    ) -> Result<(), PublicationError> {
+        check_cancel(self.cancel)?;
+        self.examined += 1;
+        let candidate = match self
+            .catalogue
+            .resolve_candidate(self.root, file, self.limits.path)
+        {
+            Ok(candidate) => candidate,
+            Err(error) => return candidate_failure(error),
+        };
+        if let Err(error) = verify(&candidate) {
+            return verification_failure(error);
+        }
+        check_cancel(self.cancel)?;
+        // Do not allocate path data until native verification has passed.
+        if candidate.relative_units() > self.limits.max_result_units - self.units {
+            self.output_full = true;
+            return Ok(());
+        }
+        let path = candidate
+            .relative_utf16()
+            .map_err(|_| PublicationError::Unavailable)?;
+        self.paths
+            .try_reserve(1)
+            .map_err(|_| PublicationError::Unavailable)?;
+        self.units += path.len();
+        self.paths.push(path);
+        Ok(())
+    }
+
+    fn has_room(&self) -> bool {
+        !self.output_full
+            && self.examined < self.limits.max_candidates
+            && self.paths.len() < self.limits.max_results
+    }
+}
+
 // @dev-id TDS-PUBLISH-001
 // @purpose Bound and authorize each match before retaining a user-visible path.
 // @reason A raw match limit can hide permitted rows; raw metadata is sensitive.
@@ -141,50 +194,24 @@ pub(crate) fn publish(
         return Err(PublicationError::InvalidRequest);
     }
     check_cancel(cancel)?;
-    let mut paths = Vec::new();
-    let mut units = 0;
-    let mut examined = 0;
+    let mut collector = Collector {
+        catalogue,
+        root,
+        limits,
+        cancel,
+        paths: Vec::new(),
+        units: 0,
+        examined: 0,
+        output_full: false,
+    };
     let mut failure = Ok(());
     let outcome = catalogue
         .visit_matches(
             query,
             || cancel.load(Ordering::Relaxed),
             |entry| {
-                let mut attempt = || {
-                    check_cancel(cancel)?;
-                    examined += 1;
-                    let candidate = match catalogue.resolve_candidate(
-                        root,
-                        FileReference(entry.file),
-                        limits.path,
-                    ) {
-                        Ok(candidate) => candidate,
-                        Err(error) => return candidate_failure(error),
-                    };
-                    if let Err(error) = verify(&candidate) {
-                        return verification_failure(error);
-                    }
-                    check_cancel(cancel)?;
-                    // Do not allocate path data until native verification has passed.
-                    if candidate.relative_units() > limits.max_result_units - units {
-                        // Stop without exposing whether this bound or another was hit.
-                        examined = limits.max_candidates;
-                        return Ok(());
-                    }
-                    let path = candidate
-                        .relative_utf16()
-                        .map_err(|_| PublicationError::Unavailable)?;
-                    paths
-                        .try_reserve(1)
-                        .map_err(|_| PublicationError::Unavailable)?;
-                    units += path.len();
-                    paths.push(path);
-                    Ok(())
-                };
-                failure = attempt();
-                failure.is_ok()
-                    && examined < limits.max_candidates
-                    && paths.len() < limits.max_results
+                failure = collector.attempt(FileReference(entry.file), &mut verify);
+                failure.is_ok() && collector.has_room()
             },
         )
         .map_err(|_| PublicationError::Unavailable)?;
@@ -193,5 +220,7 @@ pub(crate) fn publish(
         return Err(PublicationError::Cancelled);
     }
     check_cancel(cancel)?;
-    Ok(PublishedResults { paths })
+    Ok(PublishedResults {
+        paths: collector.paths,
+    })
 }
