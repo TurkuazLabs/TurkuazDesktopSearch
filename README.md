@@ -19,6 +19,8 @@ P0.05 introduces the first Windows desktop executable, using native controls and
 
 On Windows, build and start the candidate from the repository root with `cargo run --locked -p turkuaz-desktop-search`. Start as a normal user. Enter an absolute fixed-drive folder path, press **Tara**, then type a file name. The application does not install anything. Appearance can be selected as Açık, Koyu, Turkuaz or Otomatik; automatic mode supports local time or the Windows preference. Appearance settings are stored only for the current user.
 
+P0.06a adds a bounded versioned folder snapshot codec and restores candidate paths without walking every directory, with scope binding, CRC-32 corruption checks, cancellation and existing current-user disclosure checks. Production app-data storage, Windows root identity acquisition and user-protected encryption/refresh wiring are pending; the GUI still scans explicitly and does not write file-name snapshots. See [folder snapshots](docs/folder-snapshots.md).
+
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
 ## Developer checks

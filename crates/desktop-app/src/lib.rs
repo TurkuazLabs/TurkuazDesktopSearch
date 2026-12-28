@@ -10,9 +10,11 @@
 
 #![forbid(unsafe_code)]
 
+mod snapshot;
 mod results;
 pub mod theme;
 pub use results::{ScopedSearchResults, SearchError};
+pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};
 
 use std::fs::{self, File, Metadata};
 use std::path::{Component, Path, PathBuf};
@@ -45,6 +47,7 @@ pub struct FolderIndex {
     canonical_root: PathBuf,
     index: SearchIndex,
     stats: ScanStats,
+    cached: bool,
 }
 
 fn is_reparse(metadata: &Metadata) -> bool {
@@ -178,7 +181,13 @@ impl FolderIndex {
             canonical_root,
             index,
             stats,
+            cached: false,
         })
+    }
+
+    /// Restored candidates can omit new paths; do not describe them as a live scan.
+    pub fn is_cached(&self) -> bool {
+        self.cached
     }
 
     pub fn stats(&self) -> &ScanStats {

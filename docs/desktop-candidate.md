@@ -13,7 +13,7 @@ Bagimli Oldugu Katman: Documentation
 
 Windows 10/11 target, normal user token only. From the repository root, use
 `cargo run --locked -p turkuaz-desktop-search`. This is the sole application
-entrypoint. No installer, persistent file index, keyboard shortcut registration,
+entrypoint. No installer, production persistent file index, keyboard shortcut registration,
 startup scan or service. The version in the title comes from Cargo metadata.
 
 The native window contains a folder path, explicit scan/cancel controls,
@@ -84,6 +84,11 @@ No private standard document or runtime network lookup is required.
   to interrupt blocked I/O. Only one background task is active at a time.
   A 200 ms query debounce limits work; the path-mode performance is not the
   compact NTFS synthetic benchmark.
+
+P0.06a implements a separate bounded folder snapshot codec and an explicit restore API.
+The current native window still performs its existing explicit scan; cache I/O,
+current-user encryption, native directory identity and refresh UX are pending.
+See [folder snapshots](folder-snapshots.md).
 
 ## Acceptance matrix
 

@@ -84,7 +84,7 @@ pub(crate) fn relative_units(root: &Path, path: &Path) -> Option<Vec<u16>> {
     valid_relative_path(&result).then_some(result)
 }
 
-fn display_path(root: &Path, relative: &[u16]) -> Option<PathBuf> {
+pub(crate) fn display_path(root: &Path, relative: &[u16]) -> Option<PathBuf> {
     if !valid_relative_path(relative) {
         return None;
     }

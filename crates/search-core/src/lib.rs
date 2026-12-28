@@ -56,6 +56,12 @@ impl SearchIndex {
         true
     }
 
+    /// Enumerate caller-owned paths in insertion order for a scoped snapshot.
+    /// Paths remain sensitive metadata; this is not an authorization decision.
+    pub fn paths(&self) -> impl ExactSizeIterator<Item = &Path> {
+        self.entries.iter().map(|entry| entry.path.as_path())
+    }
+
     pub fn len(&self) -> usize {
         self.entries.len()
     }

@@ -46,3 +46,5 @@ jobs:
         run: cargo +1.85.1 test --release --locked -p turkuaz-ntfs-indexer --lib live::tests::benchmark_live_delta -- --ignored --nocapture
       - name: Synthetic NTFS candidate path benchmark
         run: cargo +1.85.1 test --release --locked -p turkuaz-ntfs-indexer --lib live::tests::benchmark_candidate_paths -- --ignored --nocapture
+      - name: Synthetic folder snapshot benchmark
+        run: cargo +1.85.1 test --release --locked -p turkuaz-desktop-search --lib snapshot::tests::benchmark_folder_snapshot -- --ignored --nocapture
