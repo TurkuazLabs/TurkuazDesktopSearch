@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/README.md
 Amac: Proje kimligi ve gelistirme baslangici.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.04 aday bilgisi.
+Aciklama: P0.05 aday bilgisi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -13,7 +13,11 @@ A privacy-first, offline desktop search project targeting Windows 10 and 11.
 
 ## Development status
 
-P0.04 extends the compact, immutable in-memory index: full file and parent references, exact UTF-16 names, shared name pools, and a lightweight candidate filter with exact substring verification. The read-only NTFS adapter can build this index from an explicitly selected volume; the original path-based search API remains available for regression and compatibility. The live adapter can query and read an existing USN journal and apply a bounded in-memory name delta without rereading the MFT for each change. Publication requires validated catch-up; ambiguity, a gap, a reset or exhausted delta capacity requires a fresh baseline. Path reconstruction, access filtering, durable volume identity/checkpoints, background polling and the desktop executable are not implemented yet. No automatic disk scans, privilege elevation, service, or telemetry.
+P0.04 extends the compact, immutable in-memory index: full file and parent references, exact UTF-16 names, shared name pools, and a lightweight candidate filter with exact substring verification. The read-only NTFS adapter can build this index from an explicitly selected volume; the original path-based search API remains available for regression and compatibility. The live adapter can query and read an existing USN journal and apply a bounded in-memory name delta without rereading the MFT for each change. Publication requires validated catch-up; ambiguity, a gap, a reset or exhausted delta capacity requires a fresh baseline. Raw NTFS path reconstruction, privileged result authorization, durable volume identity/checkpoints and automatic journal polling are still pending.
+
+P0.05 introduces the first Windows desktop executable, using native controls and a separate unprivileged, explicitly selected local-folder catalogue. This is a scoped folder-search candidate, not a whole-volume NTFS GUI. No automatic disk scans, service, elevation request, or telemetry. See [desktop candidate and limitations](docs/desktop-candidate.md).
+
+On Windows, build and start the candidate from the repository root with `cargo run --locked -p turkuaz-desktop-search`. Start as a normal user. Enter an absolute fixed-drive folder path, press **Tara**, then type a file name. The application does not install anything.
 
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
@@ -29,7 +33,7 @@ cargo test --workspace --locked
 cargo bench --locked -p turkuaz-search-core --bench compact_index
 ```
 
-No dependencies beyond the Rust standard library. Windows and Linux CI exercise the portable core, synthetic journal parser, delta recovery and page ingestion, and the [one-million-entry benchmark](docs/compact-index.md); Windows CI also compiles the native adapter and checks its ABI. Live volume enumeration is opt-in and not part of the default CI. See the [NTFS fixture test protocol](docs/ntfs-enumeration.md).
+No third-party crate dependencies; the desktop executable uses the Windows system APIs. Windows and Linux CI exercise the portable core, synthetic journal parser, delta recovery and page ingestion, and the [one-million-entry benchmark](docs/compact-index.md); Windows CI also compiles the native adapter and checks its ABI. Live volume enumeration is opt-in and not part of the default CI. See the [NTFS fixture test protocol](docs/ntfs-enumeration.md).
 
 ## License
 

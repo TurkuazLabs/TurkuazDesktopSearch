@@ -1,0 +1,253 @@
+// SPDX-License-Identifier: MPL-2.0
+// Dosya Yolu: REPO_ROOT/crates/desktop-app/src/native.rs
+// Amac: Win32 ABI ve guvenli yardimcilari ayirir.
+// Modul - Rust
+// Version: 0.1.0
+// Aciklama: P0.05 masaustu adayi.
+// Bagimli Oldugu Katman: Windows API
+
+//! Minimal Win32 bindings for the native window. All pointers are scoped to calls.
+
+use std::ffi::c_void;
+use std::path::{Component, Path, Prefix};
+use std::ptr::{null, null_mut};
+
+pub type Handle = *mut c_void;
+pub type Hwnd = Handle;
+pub type WindowProc = unsafe extern "system" fn(Hwnd, u32, usize, isize) -> isize;
+
+#[repr(C)]
+pub struct WindowClass {
+    pub style: u32,
+    pub proc: Option<WindowProc>,
+    pub class_extra: i32,
+    pub window_extra: i32,
+    pub instance: Handle,
+    pub icon: Handle,
+    pub cursor: Handle,
+    pub background: Handle,
+    pub menu: *const u16,
+    pub class_name: *const u16,
+}
+
+#[repr(C)]
+#[derive(Default)]
+pub struct Point {
+    pub x: i32,
+    pub y: i32,
+}
+
+#[repr(C)]
+pub struct Msg {
+    pub hwnd: Hwnd,
+    pub message: u32,
+    pub wparam: usize,
+    pub lparam: isize,
+    pub time: u32,
+    pub pt: Point,
+    pub private: u32,
+}
+
+#[repr(C)]
+pub struct MinMaxInfo {
+    pub reserved: Point,
+    pub max_size: Point,
+    pub max_position: Point,
+    pub min_track_size: Point,
+    pub max_track_size: Point,
+}
+
+pub const WM_DESTROY: u32 = 0x0002;
+pub const WM_SIZE: u32 = 0x0005;
+pub const WM_GETMINMAXINFO: u32 = 0x0024;
+pub const WM_SETFONT: u32 = 0x0030;
+pub const WM_COMMAND: u32 = 0x0111;
+pub const WM_TIMER: u32 = 0x0113;
+pub const WM_CLOSE: u32 = 0x0010;
+pub const EN_CHANGE: usize = 0x0300;
+pub const LB_ADDSTRING: u32 = 0x0180;
+pub const LB_RESETCONTENT: u32 = 0x0184;
+pub const LB_SETHORIZONTALEXTENT: u32 = 0x0194;
+pub const EM_SETLIMITTEXT: u32 = 0x00C5;
+pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF0000;
+pub const WS_CHILD: u32 = 0x40000000;
+pub const WS_VISIBLE: u32 = 0x10000000;
+pub const WS_TABSTOP: u32 = 0x00010000;
+pub const WS_VSCROLL: u32 = 0x00200000;
+pub const WS_HSCROLL: u32 = 0x00100000;
+pub const WS_BORDER: u32 = 0x00800000;
+pub const ES_AUTOHSCROLL: u32 = 0x0080;
+pub const LBS_NOINTEGRALHEIGHT: u32 = 0x0100;
+pub const CW_USEDEFAULT: i32 = i32::MIN;
+
+#[link(name = "user32")]
+extern "system" {
+    pub fn RegisterClassW(class: *const WindowClass) -> u16;
+    pub fn CreateWindowExW(
+        ex_style: u32, class: *const u16, title: *const u16, style: u32,
+        x: i32, y: i32, width: i32, height: i32, parent: Hwnd,
+        menu: Handle, instance: Handle, parameter: *mut c_void,
+    ) -> Hwnd;
+    pub fn DefWindowProcW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize;
+    pub fn DestroyWindow(hwnd: Hwnd) -> i32;
+    pub fn ShowWindow(hwnd: Hwnd, command: i32) -> i32;
+    pub fn GetMessageW(msg: *mut Msg, hwnd: Hwnd, min: u32, max: u32) -> i32;
+    pub fn TranslateMessage(msg: *const Msg) -> i32;
+    pub fn DispatchMessageW(msg: *const Msg) -> isize;
+    pub fn IsDialogMessageW(hwnd: Hwnd, msg: *mut Msg) -> i32;
+    pub fn PostQuitMessage(code: i32);
+    pub fn LoadCursorW(instance: Handle, name: *const u16) -> Handle;
+    pub fn SetWindowTextW(hwnd: Hwnd, text: *const u16) -> i32;
+    pub fn GetWindowTextLengthW(hwnd: Hwnd) -> i32;
+    pub fn GetWindowTextW(hwnd: Hwnd, text: *mut u16, max: i32) -> i32;
+    pub fn SendMessageW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize;
+    pub fn MoveWindow(hwnd: Hwnd, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
+    pub fn EnableWindow(hwnd: Hwnd, enable: i32) -> i32;
+    pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
+    pub fn SetTimer(hwnd: Hwnd, id: usize, milliseconds: u32, callback: *const c_void) -> usize;
+    pub fn MessageBoxW(hwnd: Hwnd, text: *const u16, title: *const u16, kind: u32) -> i32;
+}
+
+#[link(name = "kernel32")]
+extern "system" {
+    pub fn GetModuleHandleW(name: *const u16) -> Handle;
+    fn GetCurrentProcess() -> Handle;
+    fn CloseHandle(handle: Handle) -> i32;
+    fn GetDriveTypeW(root: *const u16) -> u32;
+}
+
+#[link(name = "gdi32")]
+extern "system" {
+    pub fn GetStockObject(index: i32) -> Handle;
+}
+
+#[link(name = "advapi32")]
+extern "system" {
+    fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
+    fn GetTokenInformation(
+        token: Handle, class: u32, information: *mut c_void, size: u32, returned: *mut u32,
+    ) -> i32;
+}
+
+pub fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+pub fn notice(text: &str) {
+    // SAFETY: Both strings remain alive for the synchronous native call.
+    unsafe {
+        MessageBoxW(null_mut(), wide(text).as_ptr(), wide(crate::text::TITLE).as_ptr(), 0x10);
+    }
+}
+
+// @dev-id TDS-WIN-001
+// @purpose Refuse elevated or unverifiable process tokens.
+// @reason A normal desktop UI must not disclose data using administrator rights.
+// @contract Failure to obtain elevation information is treated as unsafe.
+pub fn normal_token() -> bool {
+    // SAFETY: Valid output buffers, pseudo process handle and owned token handle.
+    unsafe {
+        let mut token = null_mut();
+        if OpenProcessToken(GetCurrentProcess(), 0x0008, &mut token) == 0 {
+            return false;
+        }
+        let mut elevated = 0u32;
+        let mut returned = 0u32;
+        let result = GetTokenInformation(
+            token, 20, (&mut elevated as *mut u32).cast(), 4, &mut returned,
+        );
+        CloseHandle(token);
+        result != 0 && returned == 4 && elevated == 0
+    }
+}
+
+pub fn fixed_drive(path: &Path) -> bool {
+    let Some(Component::Prefix(prefix)) = path.components().next() else {
+        return false;
+    };
+    let Prefix::Disk(letter) = prefix.kind() else {
+        return false;
+    };
+    let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
+    // SAFETY: root is a null-terminated drive root.
+    unsafe { GetDriveTypeW(root.as_ptr()) == 3 }
+}
+
+pub fn child(
+    parent: Hwnd, instance: Handle, class: &str, label: &str, id: usize, style: u32,
+) -> Hwnd {
+    // SAFETY: Parent and instance belong to this thread; the strings live through creation.
+    unsafe {
+        let window = CreateWindowExW(
+            0, wide(class).as_ptr(), wide(label).as_ptr(), WS_CHILD | WS_VISIBLE | style,
+            0, 0, 0, 0, parent, id as Handle, instance, null_mut(),
+        );
+        if !window.is_null() {
+            SendMessageW(window, WM_SETFONT, GetStockObject(17) as usize, 1);
+        }
+        window
+    }
+}
+
+pub fn set_text(hwnd: Hwnd, text: &str) {
+    // SAFETY: NUL-terminated string lives through the synchronous call.
+    unsafe {
+        SetWindowTextW(hwnd, wide(text).as_ptr());
+    }
+}
+
+pub fn get_text(hwnd: Hwnd) -> String {
+    // SAFETY: The allocated buffer includes one unit for the terminating NUL.
+    unsafe {
+        let size = GetWindowTextLengthW(hwnd).clamp(0, 32767) + 1;
+        let mut buffer = vec![0u16; size as usize];
+        let len = GetWindowTextW(hwnd, buffer.as_mut_ptr(), size).max(0) as usize;
+        String::from_utf16_lossy(&buffer[..len])
+    }
+}
+
+pub fn clear_list(hwnd: Hwnd) {
+    // SAFETY: A standard list-box message with no borrowed pointer.
+    unsafe {
+        SendMessageW(hwnd, LB_RESETCONTENT, 0, 0);
+    }
+}
+
+pub fn add_result(hwnd: Hwnd, path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
+    let units: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    // SAFETY: The standard string list box copies the supplied NUL-terminated path.
+    unsafe { SendMessageW(hwnd, LB_ADDSTRING, 0, units.as_ptr() as isize) >= 0 }
+}
+
+pub fn register(instance: Handle, class: &[u16], proc: WindowProc) -> bool {
+    // SAFETY: Class name remains valid during registration, shared cursor/brush are system resources.
+    unsafe {
+        RegisterClassW(&WindowClass {
+            style: 0,
+            proc: Some(proc),
+            class_extra: 0,
+            window_extra: 0,
+            instance,
+            icon: null_mut(),
+            cursor: LoadCursorW(null_mut(), 32512usize as *const u16),
+            background: 6usize as Handle,
+            menu: null(),
+            class_name: class.as_ptr(),
+        }) != 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_layout_and_utf16() {
+        assert_eq!(std::mem::size_of::<Point>(), 8);
+        assert_eq!(std::mem::size_of::<MinMaxInfo>(), 40);
+        assert_eq!(std::mem::size_of::<Msg>(), if cfg!(target_pointer_width = "64") { 48 } else { 32 });
+        assert_eq!(std::mem::size_of::<WindowClass>(), if cfg!(target_pointer_width = "64") { 72 } else { 40 });
+        assert_eq!(wide("Çığ"), vec![0x00c7, 0x0131, 0x011f, 0]);
+    }
+}

@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/docs/architecture.md
 Amac: Arama motoru mimarisini ve risk sinirlarini tanimlar.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.04 tasarim kaydi.
+Aciklama: P0.05 tasarim kaydi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -21,10 +21,12 @@ The native adapter can consume a fresh enumeration into the compact index, with 
 
 P0.04 adds the same-handle, read-only USN journal query/read adapter and bounded name delta layered over the compact base. An in-memory checkpoint is captured before initial enumeration, then checked before and after journal page reads. Results are blocked until the observed tail is reached and rename pairs are resolved. Errors invalidate the live catalogue; a fresh baseline is required. See [journal tracking](journal-tracking.md).
 
+P0.05 adds `desktop-app`, the native Windows executable and its independent current-user folder catalogue. The executable depends on the portable path search API only; it cannot access the raw NTFS index. Scanning and bounded matching are dispatched to a single background task with cancellation. A current-user filesystem check filters candidates before the result cap. This path-mode adapter is deliberately not a privileged authorization service. See [desktop candidate](desktop-candidate.md).
+
 ## Planned boundaries
 - Volume identity beyond one session, safe parent/path resolution, full hard-link handling, incremental compaction and durable snapshot/checkpoint versioning.
 - `search-service`: explicit privilege separation, authorized access to results, journal checkpoints and safe rebuilds on gaps.
-- `desktop-ui`: one canonical Windows desktop application with cancellation and virtualized results.
+- Extend the existing desktop application with virtualized rows, persistent settings, approved theme controls and authorized NTFS integration; do not add a parallel UI.
 
 Protect path and permission information. Do not assume a globally indexed file is visible to an unprivileged caller. Test ACL changes, hard links, junctions, volume removal and journal reset before claiming system-wide correctness.
 

@@ -1,0 +1,409 @@
+// SPDX-License-Identifier: MPL-2.0
+// Dosya Yolu: REPO_ROOT/crates/desktop-app/src/windows.rs
+// Amac: Native Windows penceresi ve asenkron is yonetimi.
+// Modul - Rust
+// Version: 0.1.0
+// Aciklama: P0.05 masaustu adayi.
+// Bagimli Oldugu Katman: Presentation / Application
+
+use crate::{native::*, text};
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::ptr::{null, null_mut};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, TryRecvError},
+    Arc,
+};
+use std::time::{Duration, Instant};
+use turkuaz_desktop_search::{FolderIndex, ScanError, RESULT_LIMIT};
+
+const ROOT_EDIT: usize = 101;
+const START: usize = 102;
+const STOP: usize = 103;
+const QUERY_EDIT: usize = 104;
+const TIMER: usize = 1;
+const DEBOUNCE: Duration = Duration::from_millis(200);
+
+enum Reply {
+    Scan(Result<FolderIndex, ScanError>),
+    Search(String, Vec<PathBuf>),
+}
+
+struct Task {
+    cancel: Arc<AtomicBool>,
+    reply: Receiver<Reply>,
+    scanning: bool,
+}
+
+impl Task {
+    fn cancel(&self) {
+        self.cancel.store(true, Ordering::Relaxed);
+    }
+}
+
+struct View {
+    root_label: Hwnd,
+    root: Hwnd,
+    start: Hwnd,
+    stop: Hwnd,
+    query_label: Hwnd,
+    query: Hwnd,
+    results: Hwnd,
+    status: Hwnd,
+    index: Option<Arc<FolderIndex>>,
+    task: Option<Task>,
+    pending: Option<Instant>,
+}
+
+thread_local! {
+    static VIEW: RefCell<Option<View>> = const { RefCell::new(None) };
+}
+
+impl View {
+    fn new(hwnd: Hwnd, instance: Handle) -> Option<Self> {
+        let root_label = child(hwnd, instance, "STATIC", text::ROOT, 0, 0);
+        let root = child(
+            hwnd, instance, "EDIT", "", ROOT_EDIT, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        );
+        let start = child(hwnd, instance, "BUTTON", text::START, START, WS_TABSTOP);
+        let stop = child(hwnd, instance, "BUTTON", text::STOP, STOP, WS_TABSTOP);
+        let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
+        let query = child(
+            hwnd, instance, "EDIT", "", QUERY_EDIT, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        );
+        let results = child(
+            hwnd, instance, "LISTBOX", "", 0, WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | LBS_NOINTEGRALHEIGHT,
+        );
+        let status = child(hwnd, instance, "STATIC", text::INITIAL, 0, 0);
+        if [root_label, root, start, stop, query_label, query, results, status]
+            .iter()
+            .any(|handle| handle.is_null())
+        {
+            return None;
+        }
+        // SAFETY: These are valid, same-thread standard controls.
+        unsafe {
+            SendMessageW(root, EM_SETLIMITTEXT, 32767, 0);
+            SendMessageW(query, EM_SETLIMITTEXT, 512, 0);
+            SendMessageW(results, LB_SETHORIZONTALEXTENT, 4096, 0);
+            EnableWindow(stop, 0);
+            EnableWindow(query, 0);
+        }
+        Some(Self {
+            root_label, root, start, stop, query_label, query, results, status,
+            index: None, task: None, pending: None,
+        })
+    }
+
+    fn layout(&self, width: i32, height: i32) {
+        let width = width.max(580);
+        let height = height.max(290);
+        let input_width = width - 240;
+        // SAFETY: All handles belong to the native window and stay alive throughout.
+        unsafe {
+            MoveWindow(self.root_label, 16, 14, width - 32, 20, 1);
+            MoveWindow(self.root, 16, 38, input_width, 28, 1);
+            MoveWindow(self.start, input_width + 26, 38, 90, 28, 1);
+            MoveWindow(self.stop, input_width + 126, 38, 90, 28, 1);
+            MoveWindow(self.query_label, 16, 80, width - 32, 20, 1);
+            MoveWindow(self.query, 16, 104, width - 32, 30, 1);
+            MoveWindow(self.results, 16, 148, width - 32, height - 194, 1);
+            MoveWindow(self.status, 16, height - 38, width - 32, 32, 1);
+        }
+    }
+
+    fn controls(&self) {
+        let scanning = self.task.as_ref().is_some_and(|task| task.scanning);
+        // SAFETY: Same-thread control handles are valid until window destruction.
+        unsafe {
+            EnableWindow(self.root, i32::from(!scanning));
+            EnableWindow(self.start, i32::from(self.task.is_none()));
+            EnableWindow(self.stop, i32::from(self.task.is_some()));
+            EnableWindow(self.query, i32::from(self.index.is_some() && !scanning));
+        }
+    }
+
+    fn clear(&self) {
+        clear_list(self.results);
+    }
+
+    fn launch(&mut self, scanning: bool, job: impl FnOnce(Arc<AtomicBool>) -> Reply + Send + 'static) {
+        let cancel = Arc::new(AtomicBool::new(false));
+        let worker_cancel = Arc::clone(&cancel);
+        let (tx, rx) = mpsc::channel();
+        let spawned = std::thread::Builder::new()
+            .name("tds-folder-worker".into())
+            .spawn(move || {
+                let outcome = job(worker_cancel);
+                let _ = tx.send(outcome);
+            });
+        if spawned.is_err() {
+            set_text(self.status, text::WORKER_ERROR);
+            return;
+        }
+        self.task = Some(Task { cancel, reply: rx, scanning });
+        self.controls();
+    }
+
+    fn start(&mut self) {
+        if self.task.is_some() {
+            return;
+        }
+        self.index = None;
+        self.pending = None;
+        self.clear();
+        let root = PathBuf::from(get_text(self.root));
+        if !root.is_absolute() || !fixed_drive(&root) {
+            set_text(self.status, text::INVALID);
+            self.controls();
+            return;
+        }
+        set_text(self.status, text::SCANNING);
+        self.launch(true, move |cancel| Reply::Scan(FolderIndex::scan(&root, &cancel)));
+        self.controls();
+    }
+
+    fn stop(&mut self) {
+        if let Some(task) = &self.task {
+            task.cancel();
+            self.pending = None;
+            self.clear();
+            set_text(self.status, text::CANCELLING);
+        }
+    }
+
+    fn root_changed(&mut self) {
+        if let Some(task) = &self.task {
+            task.cancel();
+        }
+        self.index = None;
+        self.pending = None;
+        self.clear();
+        set_text(self.status, text::INITIAL);
+        self.controls();
+    }
+
+    fn query_changed(&mut self) {
+        self.clear();
+        if self.index.is_none() {
+            return;
+        }
+        if let Some(task) = &self.task {
+            task.cancel();
+        }
+        self.pending = Some(Instant::now());
+        set_text(self.status, text::SEARCHING);
+    }
+
+    fn command(&mut self, wparam: usize) {
+        let id = wparam & 0xffff;
+        let notification = (wparam >> 16) & 0xffff;
+        match (id, notification) {
+            (START, 0) => self.start(),
+            (STOP, 0) => self.stop(),
+            (ROOT_EDIT, EN_CHANGE) => self.root_changed(),
+            (QUERY_EDIT, EN_CHANGE) => self.query_changed(),
+            _ => {}
+        }
+    }
+
+    fn scan_status(&self) -> String {
+        let Some(index) = &self.index else {
+            return text::INITIAL.into();
+        };
+        format!(
+            "{}: {}  |  {}: {}",
+            text::INDEXED, index.stats().indexed, text::SKIPPED, index.stats().skipped
+        )
+    }
+
+    fn accept_reply(&mut self, response: Reply) {
+        match response {
+            Reply::Scan(Ok(index)) => {
+                self.index = Some(Arc::new(index));
+                set_text(self.status, &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY));
+                self.controls();
+                // SAFETY: query is a live control on the message thread.
+                unsafe { SetFocus(self.query) };
+                self.pending = Some(Instant::now());
+            }
+            Reply::Scan(Err(error)) => {
+                let message = match error {
+                    ScanError::InvalidRoot => text::INVALID,
+                    ScanError::UnreadableRoot => text::UNREADABLE,
+                    ScanError::Cancelled => text::CANCELLED,
+                    ScanError::Limit => text::LIMIT,
+                };
+                set_text(self.status, message);
+            }
+            Reply::Search(query, paths) => {
+                if self.index.is_none() || get_text(self.query) != query {
+                    return;
+                }
+                self.clear();
+                let count = paths.iter().filter(|path| add_result(self.results, path)).count();
+                let message = if count != paths.len() {
+                    text::WORKER_ERROR.into()
+                } else if count == 0 {
+                    text::NO_RESULT.into()
+                } else if count == RESULT_LIMIT {
+                    format!("{}: {} (sınır)", text::RESULTS, count)
+                } else {
+                    format!("{}: {}", text::RESULTS, count)
+                };
+                set_text(self.status, &format!("{}  |  {}", message, self.scan_status()));
+            }
+        }
+    }
+
+    // @dev-id TDS-UI-001
+    // @purpose Keep filesystem work off the UI thread and reject stale results.
+    // @reason Typing, cancelling or changing the root must not disclose older results.
+    // @contract At most one background operation, with cooperative cancellation.
+    fn tick(&mut self) {
+        if let Some(task) = &self.task {
+            let reply = task.reply.try_recv();
+            let cancelled = task.cancel.load(Ordering::Relaxed);
+            match reply {
+                Err(TryRecvError::Empty) => return,
+                result => {
+                    self.task = None;
+                    if cancelled {
+                        if self.pending.is_none() {
+                            set_text(self.status, text::CANCELLED);
+                        }
+                    } else if let Ok(response) = result {
+                        self.accept_reply(response);
+                    } else {
+                        set_text(self.status, text::WORKER_ERROR);
+                    }
+                    self.controls();
+                }
+            }
+        }
+        if !self.pending.is_some_and(|time| time.elapsed() >= DEBOUNCE) {
+            return;
+        }
+        self.pending = None;
+        let Some(index) = self.index.clone() else {
+            return;
+        };
+        let query = get_text(self.query);
+        if query.is_empty() {
+            set_text(self.status, &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY));
+            return;
+        }
+        self.launch(false, move |cancel| {
+            let paths = index.search(&query, &cancel);
+            Reply::Search(query, paths)
+        });
+    }
+}
+
+unsafe extern "system" fn window_proc(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize {
+    // Win32 can synchronously reenter a window procedure during control updates.
+    // A nested notification is ignored while the outer event owns the view.
+    match message {
+        WM_GETMINMAXINFO => {
+            // SAFETY: Win32 supplies a valid writable MINMAXINFO for this message.
+            let info = unsafe { &mut *(lparam as *mut MinMaxInfo) };
+            info.min_track_size.x = 640;
+            info.min_track_size.y = 380;
+            return 0;
+        }
+        WM_DESTROY => {
+            VIEW.with(|cell| {
+                if let Ok(mut slot) = cell.try_borrow_mut() {
+                    if let Some(view) = slot.take() {
+                        if let Some(task) = view.task {
+                            task.cancel();
+                        }
+                    }
+                }
+            });
+            // SAFETY: Called on the window's message thread.
+            unsafe { PostQuitMessage(0) };
+            return 0;
+        }
+        WM_COMMAND | WM_TIMER | WM_SIZE => {
+            VIEW.with(|cell| {
+                if let Ok(mut slot) = cell.try_borrow_mut() {
+                    if let Some(view) = slot.as_mut() {
+                        match message {
+                            WM_COMMAND => view.command(wparam),
+                            WM_TIMER if wparam == TIMER => view.tick(),
+                            WM_SIZE => view.layout((lparam & 0xffff) as i32, ((lparam >> 16) & 0xffff) as i32),
+                            _ => {}
+                        }
+                    }
+                }
+            });
+            return 0;
+        }
+        WM_CLOSE => {
+            // SAFETY: The synchronous WM_DESTROY cancels any outstanding job.
+            unsafe { DestroyWindow(hwnd) };
+            return 0;
+        }
+        _ => {}
+    }
+    // SAFETY: Forward all unhandled messages with their original parameters.
+    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
+}
+
+pub fn run() {
+    if !normal_token() {
+        notice(text::ELEVATED);
+        return;
+    }
+    // SAFETY: All window/control operations and the message loop use this thread.
+    unsafe {
+        let instance = GetModuleHandleW(null());
+        let class = wide("TurkuazDesktopSearchWindow");
+        if instance.is_null() || !register(instance, &class, window_proc) {
+            notice(text::WINDOW_ERROR);
+            return;
+        }
+        let hwnd = CreateWindowExW(
+            0, class.as_ptr(), wide(text::TITLE).as_ptr(), WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT, CW_USEDEFAULT, 900, 560, null_mut(), null_mut(), instance, null_mut(),
+        );
+        if hwnd.is_null() {
+            notice(text::WINDOW_ERROR);
+            return;
+        }
+        let Some(view) = View::new(hwnd, instance) else {
+            DestroyWindow(hwnd);
+            notice(text::WINDOW_ERROR);
+            return;
+        };
+        VIEW.with(|cell| *cell.borrow_mut() = Some(view));
+        if SetTimer(hwnd, TIMER, 50, null()) == 0 {
+            DestroyWindow(hwnd);
+            notice(text::WINDOW_ERROR);
+            return;
+        }
+        ShowWindow(hwnd, 5);
+        VIEW.with(|cell| {
+            if let Some(view) = cell.borrow().as_ref() {
+                SetFocus(view.root);
+            }
+        });
+        let mut msg: Msg = std::mem::zeroed();
+        loop {
+            let result = GetMessageW(&mut msg, null_mut(), 0, 0);
+            if result <= 0 {
+                if result < 0 {
+                    DestroyWindow(hwnd);
+                    notice(text::WINDOW_ERROR);
+                }
+                break;
+            }
+            if IsDialogMessageW(hwnd, &mut msg) == 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+    }
+}

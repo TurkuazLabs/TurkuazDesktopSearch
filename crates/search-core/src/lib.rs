@@ -63,6 +63,16 @@ impl SearchIndex {
     // @purpose Bound the result count for incremental desktop search.
     // @reason Avoid returning an unbounded collection during empty or broad searches.
     pub fn search(&self, query: &str, limit: usize) -> Vec<&Path> {
+        self.search_where(query, limit, |_| true)
+    }
+
+    /// Filters matching paths before applying the result limit. The caller owns authorization.
+    pub fn search_where(
+        &self,
+        query: &str,
+        limit: usize,
+        mut visible: impl FnMut(&Path) -> bool,
+    ) -> Vec<&Path> {
         if query.is_empty() || limit == 0 {
             return Vec::new();
         }
@@ -70,8 +80,9 @@ impl SearchIndex {
         self.entries
             .iter()
             .filter(|entry| entry.folded_name.contains(&folded_query))
-            .take(limit)
             .map(|entry| entry.path.as_path())
+            .filter(|path| visible(path))
+            .take(limit)
             .collect()
     }
 }
@@ -102,6 +113,17 @@ mod tests {
         index.insert(first.clone());
         index.insert(PathBuf::from("alpha2.txt"));
         assert_eq!(index.search("alpha", 1), vec![first.as_path()]);
+    }
+
+    #[test]
+    fn visibility_filter_precedes_limit() {
+        let mut index = SearchIndex::new();
+        index.insert(PathBuf::from("hidden.txt"));
+        index.insert(PathBuf::from("visible.txt"));
+        assert_eq!(
+            index.search_where("txt", 1, |path| path == Path::new("visible.txt")),
+            vec![Path::new("visible.txt")]
+        );
     }
 
     #[test]

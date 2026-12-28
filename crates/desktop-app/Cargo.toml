@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: MPL-2.0
+# Dosya Yolu: REPO_ROOT/crates/desktop-app/Cargo.toml
+# Amac: Masaustu uygulama paketini tanimlar.
+# Modul - TOML
+# Version: 0.1.0
+# Aciklama: Windows native uygulama.
+# Bagimli Oldugu Katman: Build
+
+[package]
+name = "turkuaz-desktop-search"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+turkuaz-search-core = { path = "../search-core" }
