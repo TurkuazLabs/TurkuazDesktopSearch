@@ -15,12 +15,12 @@ Bagimli Oldugu Katman: Documentation
 | Repository ID | 1514058576 |
 | GOAL | Fast, offline, local desktop search on Windows |
 | CANONICAL_ENTRYPOINT | Windows executable `turkuaz-desktop-search` (`crates/desktop-app/src/main.rs`); independent raw-NTFS library APIs retained, not linked into the executable |
-| DELIVERABLE | P0.04 core plus native scoped folder-search UI, current-user folder catalogue, bounded/cancellable worker and filtered results; no external crates |
+| DELIVERABLE | P0.04 core plus native scoped folder-search UI, current-user folder catalogue, bounded/cancellable worker, filtered results and persistent appearance preference; no external crates |
 | ACCEPTANCE | Build, format, Clippy and synthetic unit tests on Windows and Linux; native NTFS ABI test on Windows; synthetic end-to-end page ingestion and error/cancellation tests; release-profile 1M-entry benchmark and 10K-change delta benchmark; journal parser, create/delete/rename/move, gap/reset, limit, cancellation and partial publication tests; separate disposable-volume runtime test; scoped folder fixtures, native ABI, and manual Windows interaction/theme/DPI/access checks |
 | IN_SCOPE | Portable compact index, read-only journal query/read and internal delta integration, current-user local folder catalogue and desktop UI, synthetic correctness and performance tests, documentation, test workflow |
 | NON_GOALS | Raw sector access, disk writes, journal creation or modification, automatic background service, durable checkpoints, privileged NTFS user-facing results, persistent index, privileged service, installer, release, production performance claims |
 | License | MPL-2.0 for project-authored source and build configs; maintainer selected 2026-12-28 |
-| BLOCKERS | Disposable NTFS runtime test, accurate path and hard-link resolution, volume identity across remounts, ACL enforcement, point-in-time snapshot, actual journal event semantics and real performance not verified; full theme/settings and Windows desktop interaction/access acceptance pending |
+| BLOCKERS | Disposable NTFS runtime test, accurate path and hard-link resolution, volume identity across remounts, ACL enforcement, point-in-time snapshot, actual journal event semantics and real performance not verified; theme settings implemented; theme rendering, high contrast, DPI and Windows desktop interaction/access acceptance pending |
 | REPO_BRANCH | Existing draft feature branch feat/p0-01-search-core targeting main; P0.05 continuation |
 
 ## Privacy and security

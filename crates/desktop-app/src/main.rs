@@ -9,7 +9,11 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 #[cfg(windows)]
+mod appearance;
+#[cfg(windows)]
 mod native;
+#[cfg(windows)]
+mod native_theme;
 #[cfg(windows)]
 mod text;
 #[cfg(windows)]

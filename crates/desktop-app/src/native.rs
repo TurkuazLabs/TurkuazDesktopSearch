@@ -112,6 +112,7 @@ extern "system" {
     pub fn SendMessageW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize;
     pub fn MoveWindow(hwnd: Hwnd, x: i32, y: i32, width: i32, height: i32, repaint: i32) -> i32;
     pub fn EnableWindow(hwnd: Hwnd, enable: i32) -> i32;
+    pub fn IsWindowEnabled(hwnd: Hwnd) -> i32;
     pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
     pub fn SetTimer(hwnd: Hwnd, id: usize, milliseconds: u32, callback: *const c_void) -> usize;
     pub fn MessageBoxW(hwnd: Hwnd, text: *const u16, title: *const u16, kind: u32) -> i32;

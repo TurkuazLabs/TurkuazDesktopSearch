@@ -28,3 +28,17 @@ pub const NO_RESULT: &str = "Erişilebilir eşleşme bulunamadı.";
 pub const RESULTS: &str = "Gösterilen sonuç";
 pub const INDEXED: &str = "Dizinlenen";
 pub const SKIPPED: &str = "Atlanan";
+
+pub const THEME: &str = "&Tema";
+pub const THEME_OPTIONS: [&str; 4] = ["Otomatik (Varsayılan)", "Açık", "Koyu", "Turkuaz"];
+pub const AUTO_METHOD: &str = "&Otomatik";
+pub const METHOD_OPTIONS: [&str; 2] = ["Yerel saat", "Windows tercihi"];
+pub const LIGHT_START: &str = "Açık saat";
+pub const DARK_START: &str = "Koyu saat";
+pub const APPLY_TIME: &str = "&Saati uygula";
+pub const RESET_THEME: &str = "Temayı sı&fırla";
+pub const ACTIVE_THEME: &str = "Etkin görünüm";
+pub const SYSTEM_COLORS: &str = "Windows sistem renkleri";
+pub const THEME_FALLBACK: &str = " | Windows tercihi okunamadı; yerel saat kullanılıyor.";
+pub const THEME_SAVE_ERROR: &str = "TDS-07: Tema kaydedilemedi; seçim bu oturumda geçerli.";
+pub const THEME_TIME_ERROR: &str = "TDS-08: Saatleri farklı ve SS:DD biçiminde girin.";

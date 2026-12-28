@@ -13,13 +13,46 @@ Bagimli Oldugu Katman: Documentation
 
 Windows 10/11 target, normal user token only. From the repository root, use
 `cargo run --locked -p turkuaz-desktop-search`. This is the sole application
-entrypoint. No installer, persistent settings, keyboard shortcut registration,
+entrypoint. No installer, persistent file index, keyboard shortcut registration,
 startup scan or service. The version in the title comes from Cargo metadata.
 
 The native window contains a folder path, explicit scan/cancel controls,
 a filename query, a scrollable bounded list of full paths, and textual
-status. It uses native system controls and accessibility colors. No file
+status. Appearance settings below the results allow three palettes and an automatic selection. No file
 opening, shell execution, clipboard export, or destructive operation.
+
+## Appearance
+
+The P0.05b appearance manager keeps one existing native window and three
+semantic client palettes (light, dark, Turkuaz), derived from the reviewed
+design baseline at commit `95f9ea8361a83fe71d93b470db725437115c9476`.
+No private standard document or runtime network lookup is required.
+
+- Default and reset: automatic, local time, light from 07:00 inclusive
+  until 19:00 exclusive. Manual choices override automatic behavior.
+  The time inputs accept HH:MM, including midnight-spanning schedules;
+  invalid or equal start times do not replace the active schedule.
+- The alternative Windows preference reads the current-user app theme
+  preference on a best-effort basis; an unknown/missing value falls back
+  to local time with a textual status. Local time, setting changes and
+  high contrast are reevaluated at least on a one-second UI poll while
+  the message loop is running. This also catches resumed/changed clocks.
+- A single versioned DWORD under
+  `HKCU\Software\TurkuazLabs\TurkuazDesktopSearch\AppearanceV1`
+  stores only selection, method and both minutes. Missing or invalid
+  values default safely. Reset changes appearance only. A failed write
+  is reported without losing the current in-memory selection.
+- The client background, edit/list colors, labels and pushbuttons use the
+  palette. Native selection, scrollbars, combobox drop-down chrome, title bar
+  and message boxes can retain OS styling; dark title bar is best effort.
+  When Windows high contrast is active or cannot be checked, the native
+  system colors take precedence. No theme change recreates the controls,
+  restarts the process, discards results or cancels an operation.
+- This candidate does not claim visually verified full theme coverage,
+  accessibility certification or DPI acceptance. Real Windows 10/11
+  rendering, actual system theme/high-contrast transitions, hover/focus
+  states, keyboard navigation and edit/list selection contrast require
+  interactive validation.
 
 ## Boundary and limits
 
@@ -56,11 +89,12 @@ opening, shell execution, clipboard export, or destructive operation.
 | Windows desktop executable | Windows build, ABI and hidden-window control smoke test |
 | Elevated/normal launch, folder scan, keyboard navigation and cancel | Windows interactive verification pending |
 | Native ACL revocation, reparse race, hard links, drive removal | NOT RUN |
-| Light/dark/Turkuaz/automatic, persistence, high contrast | NOT RUN; system controls only in this candidate |
+| Light/dark/Turkuaz/automatic, persistence | Resolver/contrast/encoding tests, isolated HKCU roundtrip and hidden native control preservation test; interactive rendering pending |
+| High contrast, OS theme clock/resume events | Adapter implemented; target-device behavioral/render validation pending |
 | DPI/zoom, screen reader, focus, long paths, responsive layout | NOT RUN; target-device smoke needed |
 | Real-world folder/NTFS performance | NOT RUN; prior synthetic core benchmarks remain separate |
 
-The first UI candidate deliberately retains native appearance pending a
-single shared theme manager and target Windows rendering tests. It does not
-claim theme-standard acceptance. These gaps prevent production acceptance.
+The shared theme manager and scoped folder UI remain candidate work. No claim
+of full theme-standard acceptance or privileged NTFS authorization is made.
+These gaps prevent production acceptance.
 No production release is authorized.

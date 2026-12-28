@@ -10,6 +10,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod theme;
+
 use std::fs::{self, File, Metadata};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};

@@ -6,7 +6,7 @@
 // Aciklama: P0.05 masaustu adayi.
 // Bagimli Oldugu Katman: Presentation / Application
 
-use crate::{native::*, text};
+use crate::{appearance::Appearance, native::*, native_theme as nt, text};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -16,6 +16,7 @@ use std::sync::{
     Arc,
 };
 use std::time::{Duration, Instant};
+use turkuaz_desktop_search::theme::Preferences;
 use turkuaz_desktop_search::{FolderIndex, ScanError, RESULT_LIMIT};
 
 const ROOT_EDIT: usize = 101;
@@ -51,6 +52,7 @@ struct View {
     query: Hwnd,
     results: Hwnd,
     status: Hwnd,
+    appearance: Appearance,
     index: Option<Arc<FolderIndex>>,
     task: Option<Task>,
     pending: Option<Instant>,
@@ -61,7 +63,7 @@ thread_local! {
 }
 
 impl View {
-    fn new(hwnd: Hwnd, instance: Handle) -> Option<Self> {
+    fn new(hwnd: Hwnd, instance: Handle, preferences: Preferences) -> Option<Self> {
         let root_label = child(hwnd, instance, "STATIC", text::ROOT, 0, 0);
         let root = child(
             hwnd,
@@ -71,8 +73,8 @@ impl View {
             ROOT_EDIT,
             WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
-        let start = child(hwnd, instance, "BUTTON", text::START, START, WS_TABSTOP);
-        let stop = child(hwnd, instance, "BUTTON", text::STOP, STOP, WS_TABSTOP);
+        let start = child(hwnd, instance, "BUTTON", text::START, START, WS_TABSTOP | nt::BS_OWNERDRAW);
+        let stop = child(hwnd, instance, "BUTTON", text::STOP, STOP, WS_TABSTOP | nt::BS_OWNERDRAW);
         let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
         let query = child(
             hwnd,
@@ -114,6 +116,7 @@ impl View {
             EnableWindow(stop, 0);
             EnableWindow(query, 0);
         }
+        let appearance = Appearance::new(hwnd, instance, preferences)?;
         Some(Self {
             root_label,
             root,
@@ -123,6 +126,7 @@ impl View {
             query,
             results,
             status,
+            appearance,
             index: None,
             task: None,
             pending: None,
@@ -131,7 +135,7 @@ impl View {
 
     fn layout(&self, width: i32, height: i32) {
         let width = width.max(580);
-        let height = height.max(290);
+        let height = height.max(450);
         let input_width = width - 240;
         // SAFETY: All handles belong to the native window and stay alive throughout.
         unsafe {
@@ -141,9 +145,10 @@ impl View {
             MoveWindow(self.stop, input_width + 126, 38, 90, 28, 1);
             MoveWindow(self.query_label, 16, 80, width - 32, 20, 1);
             MoveWindow(self.query, 16, 104, width - 32, 30, 1);
-            MoveWindow(self.results, 16, 148, width - 32, height - 194, 1);
-            MoveWindow(self.status, 16, height - 38, width - 32, 32, 1);
+            MoveWindow(self.results, 16, 148, width - 32, height - 324, 1);
+            MoveWindow(self.status, 16, height - 166, width - 32, 32, 1);
         }
+        self.appearance.layout(width, height);
     }
 
     fn controls(&self) {
@@ -242,6 +247,9 @@ impl View {
     fn command(&mut self, wparam: usize) {
         let id = wparam & 0xffff;
         let notification = (wparam >> 16) & 0xffff;
+        if self.appearance.command(id, notification) {
+            return;
+        }
         match (id, notification) {
             (START, 0) => self.start(),
             (STOP, 0) => self.stop(),
@@ -317,6 +325,7 @@ impl View {
     // @reason Typing, cancelling or changing the root must not disclose older results.
     // @contract At most one background operation, with cooperative cancellation.
     fn tick(&mut self) {
+        self.appearance.refresh(false);
         if let Some(task) = &self.task {
             let reply = task.reply.try_recv();
             let cancelled = task.cancel.load(Ordering::Relaxed);
@@ -368,11 +377,61 @@ unsafe extern "system" fn window_proc(
     // Win32 can synchronously reenter a window procedure during control updates.
     // A nested notification is ignored while the outer event owns the view.
     match message {
+        nt::WM_ERASEBKGND => {
+            let erased = VIEW.with(|cell| {
+                cell.try_borrow().ok().is_some_and(|slot| {
+                    slot.as_ref()
+                        .and_then(|view| view.appearance.paint())
+                        .is_some_and(|paint| paint.erase(hwnd, wparam as Handle))
+                })
+            });
+            if erased {
+                return 1;
+            }
+        }
+        nt::WM_CTLCOLOREDIT | nt::WM_CTLCOLORLISTBOX | nt::WM_CTLCOLORSTATIC => {
+            let brush = VIEW.with(|cell| {
+                let slot = cell.try_borrow().ok()?;
+                let view = slot.as_ref()?;
+                let paint = view.appearance.paint()?;
+                let control = lparam as Hwnd;
+                let surface = message != nt::WM_CTLCOLORSTATIC
+                    || control == view.root
+                    || control == view.query
+                    || view.appearance.is_input(control);
+                // SAFETY: Control is from the current native color message.
+                let disabled = unsafe { IsWindowEnabled(control) } == 0;
+                Some(paint.control_color(wparam as Handle, surface, disabled))
+            });
+            if let Some(brush) = brush {
+                return brush;
+            }
+        }
+        nt::WM_DRAWITEM => {
+            let drawn = VIEW.with(|cell| {
+                let slot = cell.try_borrow().ok();
+                let paint = slot.as_ref().and_then(|slot| slot.as_ref()).and_then(|view| view.appearance.paint());
+                // SAFETY: This is the synchronous WM_DRAWITEM branch.
+                unsafe { nt::draw_button(paint, lparam) }
+            });
+            if drawn {
+                return 1;
+            }
+        }
+        nt::WM_SETTINGCHANGE | nt::WM_SYSCOLORCHANGE | nt::WM_TIMECHANGE => {
+            VIEW.with(|cell| {
+                if let Ok(mut slot) = cell.try_borrow_mut() {
+                    if let Some(view) = slot.as_mut() {
+                        view.appearance.refresh(true);
+                    }
+                }
+            });
+        }
         WM_GETMINMAXINFO => {
             // SAFETY: Win32 supplies a valid writable MINMAXINFO for this message.
             let info = unsafe { &mut *(lparam as *mut MinMaxInfo) };
             info.min_track_size.x = 640;
-            info.min_track_size.y = 380;
+            info.min_track_size.y = 520;
             return 0;
         }
         WM_DESTROY => {
@@ -437,7 +496,7 @@ pub fn run() {
             CW_USEDEFAULT,
             CW_USEDEFAULT,
             900,
-            560,
+            700,
             null_mut(),
             null_mut(),
             instance,
@@ -447,7 +506,7 @@ pub fn run() {
             notice(text::WINDOW_ERROR);
             return;
         }
-        let Some(view) = View::new(hwnd, instance) else {
+        let Some(view) = View::new(hwnd, instance, nt::load_preferences()) else {
             DestroyWindow(hwnd);
             notice(text::WINDOW_ERROR);
             return;
@@ -509,12 +568,18 @@ mod tests {
                 null_mut(),
             );
             assert!(!hwnd.is_null());
-            let view = View::new(hwnd, instance);
-            if let Some(view) = view.as_ref() {
-                view.layout(780, 460);
+            let mut view = View::new(hwnd, instance, Preferences::default());
+            if let Some(view) = view.as_mut() {
+                view.layout(780, 600);
                 set_text(view.query, "Çözüm");
                 assert_eq!(get_text(view.query), "Çözüm");
                 assert!(add_result(view.results, &PathBuf::from("fixture.txt")));
+                use turkuaz_desktop_search::theme::Selection;
+                for selection in Selection::ALL {
+                    view.appearance.preview(selection);
+                    assert_eq!(get_text(view.query), "Çözüm");
+                    assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
+                }
                 clear_list(view.results);
             }
             DestroyWindow(hwnd);
