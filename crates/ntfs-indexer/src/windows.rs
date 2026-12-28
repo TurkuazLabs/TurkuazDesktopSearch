@@ -12,6 +12,7 @@ use std::io;
 use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
 use std::{ptr, slice};
+use turkuaz_search_core::{IndexLimits, VolumeIndex};
 
 const GENERIC_READ: u32 = 0x8000_0000;
 const FILE_SHARE_READ: u32 = 1;
@@ -192,6 +193,25 @@ impl NtfsEnumerator {
                 Err(error)
             }
         }
+    }
+
+    /// Consume a fresh enumeration into the compact index.
+    ///
+    /// A partial enumeration, I/O failure, capacity error or cancellation
+    /// never returns a usable index. This is not a consistent filesystem
+    /// snapshot or a permission-filtered catalogue.
+    pub fn build_index(
+        mut self,
+        limits: IndexLimits,
+        cancelled: impl FnMut() -> bool,
+    ) -> io::Result<VolumeIndex> {
+        if !matches!(self.state, State::Active(0)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "index requires a fresh enumeration",
+            ));
+        }
+        super::snapshot::build_index(|| self.next_batch(), limits, cancelled)
     }
 
     fn read_batch(&mut self, cursor: u64) -> io::Result<Option<Batch>> {

@@ -3,7 +3,7 @@
 # Amac: NTFS adaptor paketini tanimlar.
 # Modul - TOML
 # Version: 0.1.0
-# Aciklama: Harici bagimlilik yok.
+# Aciklama: Workspace arama cekirdegine baglanir; harici crate yok.
 # Bagimli Oldugu Katman: Build
 
 [package]
@@ -13,3 +13,6 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+
+[dependencies]
+turkuaz-search-core = { path = "../search-core" }

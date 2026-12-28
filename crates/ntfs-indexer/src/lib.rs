@@ -14,6 +14,8 @@
 #![deny(unsafe_code)]
 
 mod record;
+#[cfg(any(windows, test))]
+mod snapshot;
 pub use record::{decode_batch, Batch, FileReference, Record};
 
 #[cfg(windows)]

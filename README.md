@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/README.md
 Amac: Proje kimligi ve gelistirme baslangici.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.02 aday bilgisi.
+Aciklama: P0.03 aday bilgisi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -13,7 +13,7 @@ A privacy-first, offline desktop search project targeting Windows 10 and 11.
 
 ## Development status
 
-P0.02 adds a separate, read-only NTFS metadata enumeration adapter to the existing portable Rust search prototype. It uses documented Windows APIs to read MFT-derived records in bounded pages from an explicitly selected NTFS drive. The search core remains unchanged; path reconstruction, access filtering, the compact index, incremental USN Journal tracking and a desktop executable are not implemented yet. No automatic disk scans, privilege elevation, service, or telemetry.
+P0.03 adds a compact, immutable in-memory index: full file and parent references, exact UTF-16 names, shared name pools, and a lightweight candidate filter with exact substring verification. The read-only NTFS adapter can build this index from an explicitly selected volume; the original path-based search API remains available for regression and compatibility. Path reconstruction, access filtering, durable volume identity, incremental USN Journal tracking and the desktop executable are not implemented yet. No automatic disk scans, privilege elevation, service, or telemetry.
 
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
@@ -26,9 +26,10 @@ cargo fmt --all -- --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
+cargo bench --locked -p turkuaz-search-core --bench compact_index
 ```
 
-No dependencies beyond the Rust standard library. Windows and Linux CI exercise the portable core and synthetic NTFS record decoder; Windows CI also compiles the native adapter and checks its ABI. Live volume enumeration is opt-in and not part of the default CI. See the [NTFS fixture test protocol](docs/ntfs-enumeration.md).
+No dependencies beyond the Rust standard library. Windows and Linux CI exercise the portable core, synthetic NTFS record decoder and page ingestion, and the [one-million-entry benchmark](docs/compact-index.md); Windows CI also compiles the native adapter and checks its ABI. Live volume enumeration is opt-in and not part of the default CI. See the [NTFS fixture test protocol](docs/ntfs-enumeration.md).
 
 ## License
 

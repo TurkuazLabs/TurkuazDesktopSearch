@@ -40,3 +40,5 @@ jobs:
         run: cargo +1.85.1 build --workspace --locked
       - name: Unit tests
         run: cargo +1.85.1 test --workspace --locked
+      - name: Compact synthetic benchmark
+        run: cargo +1.85.1 bench --locked -p turkuaz-search-core --bench compact_index

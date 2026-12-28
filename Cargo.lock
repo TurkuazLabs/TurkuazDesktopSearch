@@ -5,6 +5,9 @@ version = 4
 [[package]]
 name = "turkuaz-ntfs-indexer"
 version = "0.1.0"
+dependencies = [
+ "turkuaz-search-core",
+]
 
 [[package]]
 name = "turkuaz-search-core"

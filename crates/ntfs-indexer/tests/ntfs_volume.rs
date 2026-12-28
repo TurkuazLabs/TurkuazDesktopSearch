@@ -10,14 +10,13 @@
 
 use std::path::PathBuf;
 use turkuaz_ntfs_indexer::{DriveLetter, FileReference, NtfsEnumerator};
+use turkuaz_search_core::IndexLimits;
 
 const MARKER: &str = "tds-ntfs-fixture.marker";
 const DIRECTORY: &str = "tds-ntfs-fixture-dir";
 const FILE: &str = "tds-ntfs-fixture-child.txt";
 
-#[test]
-#[ignore = "requires an explicitly selected disposable NTFS fixture volume"]
-fn enumerates_fixture_parent_and_child() {
+fn fixture_drive() -> DriveLetter {
     let value = std::env::var("TDS_TEST_NTFS_DRIVE").expect("select the disposable fixture drive");
     let mut chars = value.chars();
     let drive = DriveLetter::new(chars.next().expect("expected one drive letter")).unwrap();
@@ -29,6 +28,13 @@ fn enumerates_fixture_parent_and_child() {
         "fixture child is missing"
     );
 
+    drive
+}
+
+#[test]
+#[ignore = "requires an explicitly selected disposable NTFS fixture volume"]
+fn enumerates_fixture_parent_and_child() {
+    let drive = fixture_drive();
     let directory_name: Vec<u16> = DIRECTORY.encode_utf16().collect();
     let file_name: Vec<u16> = FILE.encode_utf16().collect();
     let mut directory_ids = Vec::<FileReference>::new();
@@ -51,4 +57,27 @@ fn enumerates_fixture_parent_and_child() {
         "parent identity mismatch"
     );
     assert!(enumerator.next_batch().unwrap().is_none());
+}
+
+#[test]
+#[ignore = "requires an explicitly selected disposable NTFS fixture volume"]
+fn compact_index_matches_fixture_parent_and_child() {
+    let drive = fixture_drive();
+    let index = NtfsEnumerator::open(drive)
+        .expect("open disposable NTFS fixture")
+        .build_index(
+            IndexLimits {
+                max_records: 1_000_000,
+                max_name_units: 32_000_000,
+                max_folded_bytes: 64_000_000,
+            },
+            || false,
+        )
+        .expect("build fixture volume index");
+
+    let directories = index.search(DIRECTORY, 10);
+    let children = index.search(FILE, 10);
+    assert_eq!(directories.len(), 1, "fixture directory not unique");
+    assert_eq!(children.len(), 1, "fixture child not unique");
+    assert_eq!(children[0].parent, directories[0].file);
 }

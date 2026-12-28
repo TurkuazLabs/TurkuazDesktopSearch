@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/docs/architecture.md
 Amac: Arama motoru mimarisini ve risk sinirlarini tanimlar.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.02 tasarim kaydi.
+Aciklama: P0.03 tasarim kaydi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -13,12 +13,14 @@ Bagimli Oldugu Katman: Documentation
 
 `search-core` is a portable Rust library. Callers insert a file or directory path; the index stores the original path and a lowercased copy of the final path component. Search is a bounded linear substring scan, returning original paths in insertion order. An empty query or zero result limit returns no matches.
 
-The prototype allocates one folded name per entry and a full path per entry, retaining duplicates. It is a correctness baseline, not a compact or tuned index. Matching uses Rust Unicode lowercasing; it is not full Unicode case folding or Turkish locale-specific matching. Non-Unicode filenames may use replacement characters for matching, while the returned path is preserved without lossy conversion.
+The original path-based API remains a correctness baseline for callers providing paths. P0.03's `VolumeIndex` stores only volume-session file/parent references, attributes, exact UTF-16 name units and folded UTF-8 keys in shared pools. Hot search keys contain a 32-bit end offset and 32-bit bigram mask. Candidates are always verified using exact substring matching. Matching uses Rust Unicode lowercasing; it is not full Unicode case folding or Turkish locale-specific matching. Invalid Unicode uses replacement characters only in the match key; original paths and UTF-16 units are preserved in their respective APIs.
 
 `ntfs-indexer` is now an independent workspace member. Its safe portable decoder validates the V2.0 record lengths, filename bounds and enumeration progress; raw UTF-16 names and full 64-bit file/parent references are preserved. The Windows-only adapter opens an explicitly selected local NTFS volume with read-only access, owns the handle, and reuses a 256 KiB I/O buffer. Each page is validated before it is returned; errors terminate that enumeration. No raw-sector parser or journal creation. See [NTFS enumeration](ntfs-enumeration.md).
 
+The native adapter can consume a fresh enumeration into the compact index, with explicit logical limits and cancellation checks between I/O pages. An error or cancellation discards the unfinished index. An EOF-complete enumeration is not a consistent filesystem snapshot or access-filtered catalogue. See [compact index](compact-index.md).
+
 ## Planned boundaries
-- `search-index`: volume-scoped identity beyond one session, safe parent/path resolution, compact name storage, snapshot versioning and benchmark-driven lookup.
+- Volume identity beyond one session, safe parent/path resolution, incremental updates and snapshot versioning.
 - `search-service`: explicit privilege separation, authorized access to results, journal checkpoints and safe rebuilds on gaps.
 - `desktop-ui`: one canonical Windows desktop application with cancellation and virtualized results.
 

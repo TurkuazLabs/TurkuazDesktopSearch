@@ -3,12 +3,15 @@
 // Amac: Bellekte dosya adi aramasi saglar.
 // Modul - Rust
 // Version: 0.1.0
-// Aciklama: Platformdan bagimsiz dogruluk prototipi.
+// Aciklama: Platformdan bagimsiz temel ve kompakt arama motoru.
 // Bagimli Oldugu Katman: Standard Library
 
-//! An in-memory baseline for file-name search. No filesystem I/O.
+//! In-memory file-name search. No filesystem I/O.
 
 #![forbid(unsafe_code)]
+
+mod compact;
+pub use compact::{EntryRef, IndexError, IndexLimit, IndexLimits, VolumeIndex, VolumeIndexBuilder};
 
 use std::path::{Path, PathBuf};
 
