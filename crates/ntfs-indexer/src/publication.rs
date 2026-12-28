@@ -11,12 +11,10 @@ use crate::path::{CandidateError, CandidatePath, PathLimits};
 use crate::verification::VerificationError;
 use crate::FileReference;
 use std::sync::atomic::{AtomicBool, Ordering};
-use turkuaz_search_core::MatchVisit;
+use turkuaz_search_core::{MatchVisit, RelativePaths, MAX_RESULT_ROWS, MAX_RESULT_UNITS};
 
 const MAX_QUERY_BYTES: usize = 1024;
-const MAX_RESULTS: usize = 1000;
 const MAX_CANDIDATES: usize = 10_000;
-const MAX_RESULT_UNITS: usize = 1024 * 1024;
 
 /// Logical bounds for one search; not quotas on total process memory or time.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -41,7 +39,7 @@ impl Default for PublicationLimits {
 impl PublicationLimits {
     fn valid(self, query: &str) -> bool {
         query.len() <= MAX_QUERY_BYTES
-            && (1..=MAX_RESULTS).contains(&self.max_results)
+            && (1..=MAX_RESULT_ROWS).contains(&self.max_results)
             && (1..=MAX_CANDIDATES).contains(&self.max_candidates)
             && (1..=MAX_RESULT_UNITS).contains(&self.max_result_units)
             && self.path.valid()
@@ -53,12 +51,18 @@ impl PublicationLimits {
 /// The result may be truncated; a subsequent operation needs fresh access
 /// checks and must use the same independently established volume context.
 pub struct PublishedResults {
-    paths: Vec<Vec<u16>>,
+    paths: RelativePaths,
 }
 
 impl PublishedResults {
     pub fn paths(&self) -> &[Vec<u16>] {
-        &self.paths
+        self.paths.paths()
+    }
+
+    /// Consume into the common structurally checked result shape. Retain
+    /// the independently established volume/request context outside it.
+    pub fn into_relative_paths(self) -> RelativePaths {
+        self.paths
     }
 }
 
@@ -129,8 +133,7 @@ struct Collector<'a> {
     root: FileReference,
     limits: PublicationLimits,
     cancel: &'a AtomicBool,
-    paths: Vec<Vec<u16>>,
-    units: usize,
+    paths: RelativePaths,
     examined: usize,
     output_full: bool,
 }
@@ -155,7 +158,7 @@ impl Collector<'_> {
         }
         check_cancel(self.cancel)?;
         // Do not allocate path data until native verification has passed.
-        if candidate.relative_units() > self.limits.max_result_units - self.units {
+        if candidate.relative_units() > self.limits.max_result_units - self.paths.total_units() {
             self.output_full = true;
             return Ok(());
         }
@@ -163,17 +166,15 @@ impl Collector<'_> {
             .relative_utf16()
             .map_err(|_| PublicationError::Unavailable)?;
         self.paths
-            .try_reserve(1)
+            .try_push(path)
             .map_err(|_| PublicationError::Unavailable)?;
-        self.units += path.len();
-        self.paths.push(path);
         Ok(())
     }
 
     fn has_room(&self) -> bool {
         !self.output_full
             && self.examined < self.limits.max_candidates
-            && self.paths.len() < self.limits.max_results
+            && self.paths.paths().len() < self.limits.max_results
     }
 }
 
@@ -199,8 +200,7 @@ pub(crate) fn publish(
         root,
         limits,
         cancel,
-        paths: Vec::new(),
-        units: 0,
+        paths: RelativePaths::default(),
         examined: 0,
         output_full: false,
     };

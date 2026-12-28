@@ -68,7 +68,7 @@ perform a fresh access check before opening or acting on it. A path can
 change or its ACL can be revoked after verification, including during a
 batch. Hard-link support remains deliberately conservative.
 
-The normal-user GUI continues to use its existing explicit folder scan.
+P0.05f places the common bounded relative UTF-16 shape in search-core. The normal-user GUI uses the same shape for its existing explicit folder scan; the raw NTFS library is still not linked by the GUI. See [desktop result integration](desktop-result-integration.md).
 A raw-volume handle may require elevated access, so the current-process
 method is NOT a solution for a privileged metadata catalogue. Before any
 system-wide GUI integration, design and approve a requester-authenticated,

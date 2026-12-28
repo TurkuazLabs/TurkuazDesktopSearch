@@ -15,7 +15,7 @@ Bagimli Oldugu Katman: Documentation
 | P0.02 | Native NTFS enumeration and file identity | Draft candidate; live fixture test pending |
 | P0.03 | Compact index and reproducible search benchmarks | Candidate; Windows/Linux synthetic CI passed |
 | P0.04 | USN Journal tracking, restart recovery and rebuild | Draft candidate; in-memory catch-up, rebuild on discontinuity; native acceptance pending |
-| P0.05 | Original desktop UI and privilege boundary | Draft candidate: scoped native UI and current-user folder adapter; three palettes/automatic preferences and raw parent-chain candidate and native root/current-process verification and bounded current-process result publication implemented; raw-volume/broker authorization, theme render/DPI and interaction acceptance pending |
+| P0.05 | Original desktop UI and privilege boundary | Draft candidate: scoped native UI and current-user folder adapter; three palettes/automatic preferences and raw parent-chain candidate and native root/current-process verification and bounded current-process result publication and shared relative result consumer in the existing native folder GUI implemented; raw-volume/broker authorization, theme render/DPI and interaction acceptance pending |
 | P0.06 | Persistent snapshots and fast startup | Planned |
 | P0.07 | Filters, Unicode and Turkish search behavior | Planned |
 | P0.08 | Optional non-NTFS and network folders | Planned |

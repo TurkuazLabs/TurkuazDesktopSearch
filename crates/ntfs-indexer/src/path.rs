@@ -9,14 +9,13 @@
 use crate::{live::LiveEntryRef, FileReference};
 use std::io;
 use std::mem::size_of;
-use turkuaz_search_core::VolumeIndex;
+pub(crate) use turkuaz_search_core::valid_windows_component as valid_component;
+use turkuaz_search_core::{VolumeIndex, MAX_RELATIVE_DEPTH as MAX_DEPTH, MAX_RELATIVE_UNITS, PATH_SEPARATOR as SEPARATOR};
+#[cfg(test)]
+use turkuaz_search_core::MAX_COMPONENT_UNITS;
 
 const DIRECTORY: u32 = 0x10;
 const REPARSE_POINT: u32 = 0x400;
-const MAX_COMPONENT_UNITS: usize = 255;
-const MAX_DEPTH: usize = 256;
-const MAX_RELATIVE_UNITS: usize = 32760;
-const SEPARATOR: u16 = b'\\' as u16;
 
 /// Compact, sorted lookup of full references to base ordinals. The live
 /// overlay must take precedence over this immutable lookup.
@@ -160,49 +159,6 @@ impl<'a> CandidatePath<'a> {
         }
         Ok(path)
     }
-}
-
-fn ascii_eq(units: &[u16], ascii: &[u8]) -> bool {
-    units.len() == ascii.len()
-        && units.iter().zip(ascii).all(|(&unit, &byte)| {
-            u8::try_from(unit).is_ok_and(|unit| unit.eq_ignore_ascii_case(&byte))
-        })
-}
-
-fn reserved_device(name: &[u16]) -> bool {
-    // Device aliases remain special when followed by an extension. Conservatively
-    // reject whitespace before the extension and legacy console/clock aliases.
-    let mut stem = name
-        .split(|unit| *unit == u16::from(b'.'))
-        .next()
-        .unwrap_or_default();
-    while stem.last() == Some(&u16::from(b' ')) {
-        stem = &stem[..stem.len() - 1];
-    }
-    let fixed: &[&[u8]] = &[
-        b"CON", b"PRN", b"AUX", b"NUL", b"CONIN$", b"CONOUT$", b"CLOCK$",
-    ];
-    fixed.iter().any(|alias| ascii_eq(stem, alias))
-        || (stem.len() == 4
-            && (ascii_eq(&stem[..3], b"COM") || ascii_eq(&stem[..3], b"LPT"))
-            && matches!(stem[3], 0x30..=0x39 | 0x00b9 | 0x00b2 | 0x00b3))
-}
-
-pub(crate) fn valid_component(name: &[u16]) -> bool {
-    if name.is_empty()
-        || name.len() > MAX_COMPONENT_UNITS
-        || matches!(name.last().copied(), Some(0x20 | 0x2e))
-        || name.iter().any(|&unit| {
-            matches!(
-                unit,
-                0..=31 | 0x7f..=0x9f | 0x22 | 0x2a | 0x2f | 0x3a | 0x3c | 0x3e | 0x3f | 0x5c | 0x7c
-            )
-        })
-        || std::char::decode_utf16(name.iter().copied()).any(|unit| unit.is_err())
-    {
-        return false;
-    }
-    !reserved_device(name)
 }
 
 // @dev-id TDS-PATH-002

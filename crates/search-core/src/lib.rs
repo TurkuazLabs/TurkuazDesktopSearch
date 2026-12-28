@@ -11,8 +11,15 @@
 #![forbid(unsafe_code)]
 
 mod compact;
+mod relative;
 pub use compact::{
     EntryRef, IndexError, IndexLimit, IndexLimits, MatchVisit, VolumeIndex, VolumeIndexBuilder,
+};
+
+pub use relative::{
+    valid_relative_path, valid_windows_component, RelativePathError, RelativePaths,
+    MAX_COMPONENT_UNITS, MAX_RELATIVE_DEPTH, MAX_RELATIVE_UNITS, MAX_RESULT_ROWS, MAX_RESULT_UNITS,
+    PATH_SEPARATOR,
 };
 
 use std::path::{Path, PathBuf};
@@ -78,14 +85,48 @@ impl SearchIndex {
         if query.is_empty() || limit == 0 {
             return Vec::new();
         }
-        let folded_query = query.to_lowercase();
-        self.entries
-            .iter()
-            .filter(|entry| entry.folded_name.contains(&folded_query))
-            .map(|entry| entry.path.as_path())
-            .filter(|path| visible(path))
-            .take(limit)
-            .collect()
+        let mut results = Vec::new();
+        self.visit_matches(
+            query,
+            || false,
+            |path| {
+                if visible(path) {
+                    results.push(path);
+                }
+                results.len() < limit
+            },
+        );
+        results
+    }
+
+    /// Stream path matches without allocating a raw result vector. Cancellation
+    /// is polled even when there are no exact matches.
+    pub fn visit_matches<'a>(
+        &'a self,
+        query: &str,
+        mut cancelled: impl FnMut() -> bool,
+        mut visit: impl FnMut(&'a Path) -> bool,
+    ) -> MatchVisit {
+        if cancelled() {
+            return MatchVisit::Cancelled;
+        }
+        if query.is_empty() {
+            return MatchVisit::Complete;
+        }
+        let folded = query.to_lowercase();
+        for (ordinal, entry) in self.entries.iter().enumerate() {
+            if ordinal % 256 == 0 && cancelled() {
+                return MatchVisit::Cancelled;
+            }
+            if entry.folded_name.contains(&folded) && !visit(&entry.path) {
+                return MatchVisit::Stopped;
+            }
+        }
+        if cancelled() {
+            MatchVisit::Cancelled
+        } else {
+            MatchVisit::Complete
+        }
     }
 }
 
@@ -142,6 +183,30 @@ mod tests {
         let mut index = SearchIndex::new();
         index.insert(path.clone());
         assert_eq!(index.search("çözüm", 10), vec![path.as_path()]);
+    }
+
+    #[test]
+    fn path_visitor_is_cancellable_without_matches_and_stops_early() {
+        let mut index = SearchIndex::new();
+        for _ in 0..1024 {
+            index.insert(PathBuf::from("sample.txt"));
+        }
+        let mut polls = 0;
+        assert_eq!(
+            index.visit_matches(
+                "absent",
+                || {
+                    polls += 1;
+                    polls >= 3
+                },
+                |_| panic!("unexpected match"),
+            ),
+            MatchVisit::Cancelled
+        );
+        assert_eq!(
+            index.visit_matches("sample", || false, |_| false),
+            MatchVisit::Stopped
+        );
     }
 
     #[test]

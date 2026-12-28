@@ -10,15 +10,20 @@
 
 #![forbid(unsafe_code)]
 
+mod results;
 pub mod theme;
+pub use results::{ScopedSearchResults, SearchError};
 
 use std::fs::{self, File, Metadata};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use turkuaz_search_core::SearchIndex;
+use turkuaz_search_core::{MatchVisit, RelativePathError, RelativePaths, SearchIndex};
 
 pub const ENTRY_LIMIT: usize = 250_000;
 pub const RESULT_LIMIT: usize = 200;
+pub const QUERY_LIMIT: usize = 512;
+const CANDIDATE_LIMIT: usize = 1024;
+const RESULT_UNIT_LIMIT: usize = 256 * 1024;
 const DEPTH_LIMIT: usize = 64;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -180,25 +185,84 @@ impl FolderIndex {
         &self.stats
     }
 
-    /// Returns at most RESULT_LIMIT paths, rechecking visibility before disclosure.
-    /// Never uses the global NTFS metadata catalogue.
+    /// The exact explicitly selected root of this catalogue.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Return a request-scoped batch using the shared relative result contract.
+    /// This is still the unprivileged folder backend, not raw NTFS access.
     // @dev-id TDS-FOLDER-002
     // @purpose Recheck paths using the same unprivileged identity at query time.
     // @reason Cached filenames can become inaccessible, deleted or redirected.
     // @contract Best-effort current-user check; not an ACL service or atomic security boundary.
-    pub fn search(&self, query: &str, cancel: &AtomicBool) -> Vec<PathBuf> {
+    pub fn search_batch(
+        &self,
+        query: &str,
+        cancel: &AtomicBool,
+    ) -> Result<ScopedSearchResults, SearchError> {
+        if cancelled(cancel) {
+            return Err(SearchError::Cancelled);
+        }
+        if query.encode_utf16().count() > QUERY_LIMIT {
+            return Err(SearchError::InvalidQuery);
+        }
         if !no_reparse(&self.root)
             || fs::canonicalize(&self.root).ok().as_ref() != Some(&self.canonical_root)
         {
-            return Vec::new();
+            return Err(SearchError::Unavailable);
         }
-        let paths = self.index.search_where(query, RESULT_LIMIT, |path| {
-            !cancelled(cancel) && self.visible(path)
-        });
-        if cancelled(cancel) {
-            return Vec::new();
+        let mut paths = RelativePaths::default();
+        let mut examined = 0;
+        let mut failed = false;
+        let outcome = self.index.visit_matches(
+            query,
+            || cancelled(cancel),
+            |path| {
+                if cancelled(cancel) {
+                    return false;
+                }
+                examined += 1;
+                if self.visible(path) {
+                    if let Some(relative) = results::relative_units(&self.root, path) {
+                        if relative.len() > RESULT_UNIT_LIMIT - paths.total_units() {
+                            return false;
+                        }
+                        match paths.try_push(relative) {
+                            Ok(()) | Err(RelativePathError::InvalidPath) => {}
+                            Err(RelativePathError::Limit) => return false,
+                            Err(RelativePathError::Allocation) => {
+                                failed = true;
+                                return false;
+                            }
+                        }
+                    }
+                }
+                examined < CANDIDATE_LIMIT && paths.paths().len() < RESULT_LIMIT
+            },
+        );
+        if cancelled(cancel) || outcome == MatchVisit::Cancelled {
+            return Err(SearchError::Cancelled);
         }
-        paths.into_iter().map(Path::to_path_buf).collect()
+        if failed
+            || !no_reparse(&self.root)
+            || fs::canonicalize(&self.root).ok().as_ref() != Some(&self.canonical_root)
+        {
+            return Err(SearchError::Unavailable);
+        }
+        Ok(ScopedSearchResults::new(
+            self.root.clone(),
+            query.to_owned(),
+            paths,
+        ))
+    }
+
+    /// Compatibility wrapper returning only the displayed paths of a valid batch.
+    pub fn search(&self, query: &str, cancel: &AtomicBool) -> Vec<PathBuf> {
+        self.search_batch(query, cancel)
+            .ok()
+            .and_then(|batch| batch.display_for(&self.root, query))
+            .unwrap_or_default()
     }
 
     fn visible(&self, path: &Path) -> bool {
@@ -272,6 +336,69 @@ mod tests {
         fs::remove_file(&path).unwrap();
         assert!(index.search("sample", &cancel).is_empty());
         assert!(index.search("", &cancel).is_empty());
+    }
+
+    #[test]
+    fn scoped_batch_rejects_stale_root_and_query_and_roundtrips_unicode() {
+        let fixture = Fixture::new();
+        let nested = fixture.0.join("örnek");
+        fs::create_dir(&nested).unwrap();
+        let file = nested.join("ÇÖZÜM.txt");
+        fs::write(&file, b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let index = FolderIndex::scan(&fixture.0, &cancel).unwrap();
+        let batch = index.search_batch("çözüm", &cancel).unwrap();
+        assert_eq!(
+            batch.relative_paths(),
+            &["örnek\\ÇÖZÜM.txt".encode_utf16().collect::<Vec<_>>()]
+        );
+        assert_eq!(batch.display_for(index.root(), "çözüm"), Some(vec![file]));
+        assert!(batch.display_for(&nested, "çözüm").is_none());
+        assert!(batch.display_for(index.root(), "old").is_none());
+        assert_eq!(
+            index.search_batch("çözüm", &AtomicBool::new(true)).err(),
+            Some(SearchError::Cancelled)
+        );
+        assert_eq!(
+            index.search_batch(&"a".repeat(QUERY_LIMIT + 1), &cancel).err(),
+            Some(SearchError::InvalidQuery)
+        );
+    }
+
+    #[test]
+    fn candidate_budget_does_not_expose_unreadable_paths() {
+        let fixture = Fixture::new();
+        let path = fixture.0.join("allowed.txt");
+        fs::write(&path, b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut index = FolderIndex::scan(&fixture.0, &cancel).unwrap();
+        // Synthetic stale index entries: denied/missing candidates are counted
+        // against work, never returned, and cannot consume a visible row.
+        index.index = SearchIndex::new();
+        for _ in 0..CANDIDATE_LIMIT {
+            index.index.insert(fixture.0.join("missing.txt"));
+        }
+        index.index.insert(path.clone());
+        assert!(index.search("txt", &cancel).is_empty());
+        index.index = SearchIndex::new();
+        index.index.insert(fixture.0.join("missing.txt"));
+        index.index.insert(path.clone());
+        assert_eq!(index.search("txt", &cancel), vec![path]);
+    }
+
+    #[test]
+    fn batch_rechecks_scope_availability() {
+        let fixture = Fixture::new();
+        let root = fixture.0.join("nested");
+        fs::create_dir(&root).unwrap();
+        fs::write(root.join("sample.txt"), b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let index = FolderIndex::scan(&root, &cancel).unwrap();
+        fs::remove_dir_all(&root).unwrap();
+        assert_eq!(
+            index.search_batch("sample", &cancel).err(),
+            Some(SearchError::Unavailable)
+        );
     }
 
     #[test]

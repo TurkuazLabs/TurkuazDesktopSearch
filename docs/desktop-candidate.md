@@ -68,8 +68,12 @@ No private standard document or runtime network lookup is required.
   discards the unfinished catalogue.
 - Search uses the current-user path catalogue, verifies root containment,
   checks directory-list and file-read access at query time, and caps visible
-  results at 200. File contents are not read. A new query/root clears
-  previous results; canceled or outdated replies are discarded.
+  results at 200, examining up to 1024 exact current matches and retaining up
+  to 262144 relative UTF-16 units. Results may be incomplete even below the row
+  cap. File contents are not read. P0.05f uses the common relative result shape
+  and binds each batch to the exact selected root and query. A new query/root
+  clears previous results; canceled or outdated replies are discarded. See
+  [desktop result integration](desktop-result-integration.md).
 - Filesystem calls are not atomic handle-relative operations. Concurrent
   renames, ACL changes, reparse replacements, and access revocation after
   a result was displayed are not fully handled. A privileged service must
@@ -87,7 +91,7 @@ No private standard document or runtime network lookup is required.
 | --- | --- |
 | Portable index, filtered-before-limit, cancellation, capacity and deleted result | Synthetic CI tests |
 | Symlink root and subtree | Unix synthetic CI test; Windows junction/reparse test pending |
-| Windows desktop executable | Windows build, ABI and hidden-window control smoke test |
+| Windows desktop executable | Windows build, ABI and hidden-window controls/synthetic folder result publication smoke test |
 | Elevated/normal launch, folder scan, keyboard navigation and cancel | Windows interactive verification pending |
 | Native ACL revocation, reparse race, hard links, drive removal | NOT RUN |
 | Light/dark/Turkuaz/automatic, persistence | Resolver/contrast/encoding tests, isolated HKCU roundtrip and hidden native control preservation test; interactive rendering pending |

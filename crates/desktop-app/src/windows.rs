@@ -17,7 +17,9 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::theme::Preferences;
-use turkuaz_desktop_search::{FolderIndex, ScanError, RESULT_LIMIT};
+use turkuaz_desktop_search::{
+    FolderIndex, ScanError, ScopedSearchResults, SearchError, QUERY_LIMIT, RESULT_LIMIT,
+};
 
 const ROOT_EDIT: usize = 101;
 const START: usize = 102;
@@ -28,7 +30,7 @@ const DEBOUNCE: Duration = Duration::from_millis(200);
 
 enum Reply {
     Scan(Result<FolderIndex, ScanError>),
-    Search(String, Vec<PathBuf>),
+    Search(String, Result<ScopedSearchResults, SearchError>),
 }
 
 struct Task {
@@ -125,7 +127,7 @@ impl View {
         // SAFETY: These are valid, same-thread standard controls.
         unsafe {
             SendMessageW(root, EM_SETLIMITTEXT, 32767, 0);
-            SendMessageW(query, EM_SETLIMITTEXT, 512, 0);
+            SendMessageW(query, EM_SETLIMITTEXT, QUERY_LIMIT, 0);
             SendMessageW(results, LB_SETHORIZONTALEXTENT, 4096, 0);
             EnableWindow(stop, 0);
             EnableWindow(query, 0);
@@ -289,6 +291,14 @@ impl View {
     fn accept_reply(&mut self, response: Reply) {
         match response {
             Reply::Scan(Ok(index)) => {
+                let root = PathBuf::from(get_text(self.root));
+                if index.root() != root.as_path() {
+                    self.index = None;
+                    self.clear();
+                    set_text(self.status, text::INITIAL);
+                    self.controls();
+                    return;
+                }
                 self.index = Some(Arc::new(index));
                 set_text(
                     self.status,
@@ -308,16 +318,42 @@ impl View {
                 };
                 set_text(self.status, message);
             }
-            Reply::Search(query, paths) => {
-                if self.index.is_none() || get_text(self.query) != query {
+            Reply::Search(query, outcome) => {
+                let root = PathBuf::from(get_text(self.root));
+                if self
+                    .index
+                    .as_ref()
+                    .is_none_or(|index| index.root() != root.as_path())
+                    || get_text(self.query) != query
+                {
+                    self.clear();
                     return;
                 }
                 self.clear();
+                let paths = match outcome {
+                    Ok(batch) => {
+                        let Some(paths) = batch.display_for(&root, &query) else {
+                            set_text(self.status, text::WORKER_ERROR);
+                            return;
+                        };
+                        paths
+                    }
+                    Err(error) => {
+                        let message = match error {
+                            SearchError::Cancelled => text::CANCELLED,
+                            SearchError::InvalidQuery => text::QUERY_LIMIT_ERROR,
+                            SearchError::Unavailable => text::SEARCH_UNAVAILABLE,
+                        };
+                        set_text(self.status, message);
+                        return;
+                    }
+                };
                 let count = paths
                     .iter()
                     .filter(|path| add_result(self.results, path))
                     .count();
                 let message = if count != paths.len() {
+                    self.clear();
                     text::WORKER_ERROR.into()
                 } else if count == 0 {
                     text::NO_RESULT.into()
@@ -376,8 +412,8 @@ impl View {
             return;
         }
         self.launch(false, move |cancel| {
-            let paths = index.search(&query, &cancel);
-            Reply::Search(query, paths)
+            let outcome = index.search_batch(&query, &cancel);
+            Reply::Search(query, outcome)
         });
     }
 }
@@ -565,7 +601,7 @@ mod tests {
     #[test]
     fn native_hidden_window_controls() {
         // SAFETY: Creates and destroys a hidden test window on this thread.
-        // No filesystem search or elevated-data access occurs.
+        // Only a synthetic temporary folder is searched; no raw-volume data access.
         unsafe {
             let instance = GetModuleHandleW(null());
             let class = wide("TurkuazDesktopSearchFixture");
@@ -598,6 +634,33 @@ mod tests {
                     assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
                 }
                 clear_list(view.results);
+
+                // Synthetic folder reply goes through the actual native list
+                // publication path; changing controls rejects a stale reply.
+                let root = std::env::temp_dir().join(format!(
+                    "tds-ui-result-fixture-{}",
+                    std::process::id()
+                ));
+                std::fs::create_dir(&root).unwrap();
+                let file = root.join("Çözüm.txt");
+                std::fs::write(&file, b"fixture").unwrap();
+                let cancel = AtomicBool::new(false);
+                let index = FolderIndex::scan(&root, &cancel).unwrap();
+                set_text(view.root, &root.to_string_lossy());
+                view.index = Some(Arc::new(index));
+                set_text(view.query, "different");
+                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
+                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
+                set_text(view.query, "Çözüm");
+                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
+                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
+                set_text(view.root, "C:\\different-synthetic-root");
+                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
+                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
+                std::fs::remove_dir_all(root).unwrap();
             }
             DestroyWindow(hwnd);
             assert!(view.is_some());

@@ -914,6 +914,14 @@ mod publication {
         // base and tombstone are suppressed; delta rows retain insertion order.
         assert_eq!(observed, [1, 4, 6]);
         assert_eq!(names(&result), ["keep.txt", "ÇÖZÜM.txt"]);
+        let shared = result.into_relative_paths();
+        assert_eq!(
+            shared.paths(),
+            &[
+                "keep.txt".encode_utf16().collect::<Vec<_>>(),
+                "ÇÖZÜM.txt".encode_utf16().collect::<Vec<_>>(),
+            ]
+        );
     }
 
     #[test]
