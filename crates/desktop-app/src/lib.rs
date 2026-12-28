@@ -72,15 +72,17 @@ fn normal_root(root: &Path) -> bool {
             return false;
         }
     }
-    !root.components().any(|part| matches!(part, Component::ParentDir))
+    !root
+        .components()
+        .any(|part| matches!(part, Component::ParentDir))
 }
 
 // Reject links/reparse points on every component, including the selected root.
 // Paths are checked again during disclosure; this is not an atomic handle walk.
 fn no_reparse(path: &Path) -> bool {
-    path.ancestors().filter(|p| p.has_root()).all(|p| {
-        fs::symlink_metadata(p).is_ok_and(|metadata| !is_reparse(&metadata))
-    })
+    path.ancestors()
+        .filter(|p| p.has_root())
+        .all(|p| fs::symlink_metadata(p).is_ok_and(|metadata| !is_reparse(&metadata)))
 }
 
 fn within(path: &Path, root: &Path) -> bool {
@@ -102,11 +104,7 @@ impl FolderIndex {
         Self::scan_with_limit(root, cancel, ENTRY_LIMIT)
     }
 
-    fn scan_with_limit(
-        root: &Path,
-        cancel: &AtomicBool,
-        limit: usize,
-    ) -> Result<Self, ScanError> {
+    fn scan_with_limit(root: &Path, cancel: &AtomicBool, limit: usize) -> Result<Self, ScanError> {
         if cancelled(cancel) {
             return Err(ScanError::Cancelled);
         }
@@ -202,9 +200,7 @@ impl FolderIndex {
     }
 
     fn visible(&self, path: &Path) -> bool {
-        if !path.starts_with(&self.root)
-            || !no_reparse(path)
-            || !within(path, &self.canonical_root)
+        if !path.starts_with(&self.root) || !no_reparse(path) || !within(path, &self.canonical_root)
         {
             return false;
         }

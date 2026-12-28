@@ -19,7 +19,8 @@ pub const INVALID: &str = "TDS-01: Sabit yerel disk üzerinde geçerli bir klas�
 pub const UNREADABLE: &str = "TDS-02: Klasör okunamadı. Yol ve erişim izinlerini kontrol edin.";
 pub const LIMIT: &str = "TDS-03: Tarama sınırı aşıldı. Daha küçük bir klasör seçin.";
 pub const WORKER_ERROR: &str = "TDS-04: İşlem tamamlanamadı. Yeniden deneyin.";
-pub const ELEVATED: &str = "TDS-05: Uygulamayı yönetici olarak değil, normal kullanıcı olarak açın.";
+pub const ELEVATED: &str =
+    "TDS-05: Uygulamayı yönetici olarak değil, normal kullanıcı olarak açın.";
 pub const WINDOW_ERROR: &str = "TDS-06: Pencere oluşturulamadı.";
 pub const SEARCHING: &str = "Aranıyor…";
 pub const EMPTY_QUERY: &str = "Dosya adı yazarak arayın.";

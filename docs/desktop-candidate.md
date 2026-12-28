@@ -53,7 +53,7 @@ opening, shell execution, clipboard export, or destructive operation.
 | --- | --- |
 | Portable index, filtered-before-limit, cancellation, capacity and deleted result | Synthetic CI tests |
 | Symlink root and subtree | Unix synthetic CI test; Windows junction/reparse test pending |
-| Windows desktop executable | Windows build and ABI test |
+| Windows desktop executable | Windows build, ABI and hidden-window control smoke test |
 | Elevated/normal launch, folder scan, keyboard navigation and cancel | Windows interactive verification pending |
 | Native ACL revocation, reparse race, hard links, drive removal | NOT RUN |
 | Light/dark/Turkuaz/automatic, persistence, high contrast | NOT RUN; system controls only in this candidate |

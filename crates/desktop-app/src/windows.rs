@@ -64,21 +64,45 @@ impl View {
     fn new(hwnd: Hwnd, instance: Handle) -> Option<Self> {
         let root_label = child(hwnd, instance, "STATIC", text::ROOT, 0, 0);
         let root = child(
-            hwnd, instance, "EDIT", "", ROOT_EDIT, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            hwnd,
+            instance,
+            "EDIT",
+            "",
+            ROOT_EDIT,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
         let start = child(hwnd, instance, "BUTTON", text::START, START, WS_TABSTOP);
         let stop = child(hwnd, instance, "BUTTON", text::STOP, STOP, WS_TABSTOP);
         let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
         let query = child(
-            hwnd, instance, "EDIT", "", QUERY_EDIT, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            hwnd,
+            instance,
+            "EDIT",
+            "",
+            QUERY_EDIT,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
         let results = child(
-            hwnd, instance, "LISTBOX", "", 0, WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | LBS_NOINTEGRALHEIGHT,
+            hwnd,
+            instance,
+            "LISTBOX",
+            "",
+            0,
+            WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | LBS_NOINTEGRALHEIGHT,
         );
         let status = child(hwnd, instance, "STATIC", text::INITIAL, 0, 0);
-        if [root_label, root, start, stop, query_label, query, results, status]
-            .iter()
-            .any(|handle| handle.is_null())
+        if [
+            root_label,
+            root,
+            start,
+            stop,
+            query_label,
+            query,
+            results,
+            status,
+        ]
+        .iter()
+        .any(|handle| handle.is_null())
         {
             return None;
         }
@@ -91,8 +115,17 @@ impl View {
             EnableWindow(query, 0);
         }
         Some(Self {
-            root_label, root, start, stop, query_label, query, results, status,
-            index: None, task: None, pending: None,
+            root_label,
+            root,
+            start,
+            stop,
+            query_label,
+            query,
+            results,
+            status,
+            index: None,
+            task: None,
+            pending: None,
         })
     }
 
@@ -128,7 +161,11 @@ impl View {
         clear_list(self.results);
     }
 
-    fn launch(&mut self, scanning: bool, job: impl FnOnce(Arc<AtomicBool>) -> Reply + Send + 'static) {
+    fn launch(
+        &mut self,
+        scanning: bool,
+        job: impl FnOnce(Arc<AtomicBool>) -> Reply + Send + 'static,
+    ) {
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let (tx, rx) = mpsc::channel();
@@ -142,7 +179,11 @@ impl View {
             set_text(self.status, text::WORKER_ERROR);
             return;
         }
-        self.task = Some(Task { cancel, reply: rx, scanning });
+        self.task = Some(Task {
+            cancel,
+            reply: rx,
+            scanning,
+        });
         self.controls();
     }
 
@@ -160,7 +201,9 @@ impl View {
             return;
         }
         set_text(self.status, text::SCANNING);
-        self.launch(true, move |cancel| Reply::Scan(FolderIndex::scan(&root, &cancel)));
+        self.launch(true, move |cancel| {
+            Reply::Scan(FolderIndex::scan(&root, &cancel))
+        });
         self.controls();
     }
 
@@ -214,7 +257,10 @@ impl View {
         };
         format!(
             "{}: {}  |  {}: {}",
-            text::INDEXED, index.stats().indexed, text::SKIPPED, index.stats().skipped
+            text::INDEXED,
+            index.stats().indexed,
+            text::SKIPPED,
+            index.stats().skipped
         )
     }
 
@@ -222,7 +268,10 @@ impl View {
         match response {
             Reply::Scan(Ok(index)) => {
                 self.index = Some(Arc::new(index));
-                set_text(self.status, &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY));
+                set_text(
+                    self.status,
+                    &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY),
+                );
                 self.controls();
                 // SAFETY: query is a live control on the message thread.
                 unsafe { SetFocus(self.query) };
@@ -242,7 +291,10 @@ impl View {
                     return;
                 }
                 self.clear();
-                let count = paths.iter().filter(|path| add_result(self.results, path)).count();
+                let count = paths
+                    .iter()
+                    .filter(|path| add_result(self.results, path))
+                    .count();
                 let message = if count != paths.len() {
                     text::WORKER_ERROR.into()
                 } else if count == 0 {
@@ -252,7 +304,10 @@ impl View {
                 } else {
                     format!("{}: {}", text::RESULTS, count)
                 };
-                set_text(self.status, &format!("{}  |  {}", message, self.scan_status()));
+                set_text(
+                    self.status,
+                    &format!("{}  |  {}", message, self.scan_status()),
+                );
             }
         }
     }
@@ -282,7 +337,7 @@ impl View {
                 }
             }
         }
-        if !self.pending.is_some_and(|time| time.elapsed() >= DEBOUNCE) {
+        if self.pending.is_none_or(|time| time.elapsed() < DEBOUNCE) {
             return;
         }
         self.pending = None;
@@ -291,7 +346,10 @@ impl View {
         };
         let query = get_text(self.query);
         if query.is_empty() {
-            set_text(self.status, &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY));
+            set_text(
+                self.status,
+                &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY),
+            );
             return;
         }
         self.launch(false, move |cancel| {
@@ -301,7 +359,12 @@ impl View {
     }
 }
 
-unsafe extern "system" fn window_proc(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize {
+unsafe extern "system" fn window_proc(
+    hwnd: Hwnd,
+    message: u32,
+    wparam: usize,
+    lparam: isize,
+) -> isize {
     // Win32 can synchronously reenter a window procedure during control updates.
     // A nested notification is ignored while the outer event owns the view.
     match message {
@@ -333,7 +396,8 @@ unsafe extern "system" fn window_proc(hwnd: Hwnd, message: u32, wparam: usize, l
                         match message {
                             WM_COMMAND => view.command(wparam),
                             WM_TIMER if wparam == TIMER => view.tick(),
-                            WM_SIZE => view.layout((lparam & 0xffff) as i32, ((lparam >> 16) & 0xffff) as i32),
+                            WM_SIZE => view
+                                .layout((lparam & 0xffff) as i32, ((lparam >> 16) & 0xffff) as i32),
                             _ => {}
                         }
                     }
@@ -366,8 +430,18 @@ pub fn run() {
             return;
         }
         let hwnd = CreateWindowExW(
-            0, class.as_ptr(), wide(text::TITLE).as_ptr(), WS_OVERLAPPEDWINDOW,
-            CW_USEDEFAULT, CW_USEDEFAULT, 900, 560, null_mut(), null_mut(), instance, null_mut(),
+            0,
+            class.as_ptr(),
+            wide(text::TITLE).as_ptr(),
+            WS_OVERLAPPEDWINDOW,
+            CW_USEDEFAULT,
+            CW_USEDEFAULT,
+            900,
+            560,
+            null_mut(),
+            null_mut(),
+            instance,
+            null_mut(),
         );
         if hwnd.is_null() {
             notice(text::WINDOW_ERROR);
@@ -404,6 +478,47 @@ pub fn run() {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn native_hidden_window_controls() {
+        // SAFETY: Creates and destroys a hidden test window on this thread.
+        // No filesystem search or elevated-data access occurs.
+        unsafe {
+            let instance = GetModuleHandleW(null());
+            let class = wide("TurkuazDesktopSearchFixture");
+            assert!(register(instance, &class, window_proc));
+            let hwnd = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                wide(text::TITLE).as_ptr(),
+                WS_OVERLAPPEDWINDOW,
+                0,
+                0,
+                800,
+                500,
+                null_mut(),
+                null_mut(),
+                instance,
+                null_mut(),
+            );
+            assert!(!hwnd.is_null());
+            let view = View::new(hwnd, instance);
+            if let Some(view) = view.as_ref() {
+                view.layout(780, 460);
+                set_text(view.query, "Çözüm");
+                assert_eq!(get_text(view.query), "Çözüm");
+                assert!(add_result(view.results, &PathBuf::from("fixture.txt")));
+                clear_list(view.results);
+            }
+            DestroyWindow(hwnd);
+            assert!(view.is_some());
         }
     }
 }

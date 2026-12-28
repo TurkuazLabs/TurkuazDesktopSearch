@@ -84,9 +84,18 @@ pub const CW_USEDEFAULT: i32 = i32::MIN;
 extern "system" {
     pub fn RegisterClassW(class: *const WindowClass) -> u16;
     pub fn CreateWindowExW(
-        ex_style: u32, class: *const u16, title: *const u16, style: u32,
-        x: i32, y: i32, width: i32, height: i32, parent: Hwnd,
-        menu: Handle, instance: Handle, parameter: *mut c_void,
+        ex_style: u32,
+        class: *const u16,
+        title: *const u16,
+        style: u32,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        parent: Hwnd,
+        menu: Handle,
+        instance: Handle,
+        parameter: *mut c_void,
     ) -> Hwnd;
     pub fn DefWindowProcW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> isize;
     pub fn DestroyWindow(hwnd: Hwnd) -> i32;
@@ -125,7 +134,11 @@ extern "system" {
 extern "system" {
     fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
     fn GetTokenInformation(
-        token: Handle, class: u32, information: *mut c_void, size: u32, returned: *mut u32,
+        token: Handle,
+        class: u32,
+        information: *mut c_void,
+        size: u32,
+        returned: *mut u32,
     ) -> i32;
 }
 
@@ -136,7 +149,12 @@ pub fn wide(text: &str) -> Vec<u16> {
 pub fn notice(text: &str) {
     // SAFETY: Both strings remain alive for the synchronous native call.
     unsafe {
-        MessageBoxW(null_mut(), wide(text).as_ptr(), wide(crate::text::TITLE).as_ptr(), 0x10);
+        MessageBoxW(
+            null_mut(),
+            wide(text).as_ptr(),
+            wide(crate::text::TITLE).as_ptr(),
+            0x10,
+        );
     }
 }
 
@@ -154,7 +172,11 @@ pub fn normal_token() -> bool {
         let mut elevated = 0u32;
         let mut returned = 0u32;
         let result = GetTokenInformation(
-            token, 20, (&mut elevated as *mut u32).cast(), 4, &mut returned,
+            token,
+            20,
+            (&mut elevated as *mut u32).cast(),
+            4,
+            &mut returned,
         );
         CloseHandle(token);
         result != 0 && returned == 4 && elevated == 0
@@ -174,13 +196,28 @@ pub fn fixed_drive(path: &Path) -> bool {
 }
 
 pub fn child(
-    parent: Hwnd, instance: Handle, class: &str, label: &str, id: usize, style: u32,
+    parent: Hwnd,
+    instance: Handle,
+    class: &str,
+    label: &str,
+    id: usize,
+    style: u32,
 ) -> Hwnd {
     // SAFETY: Parent and instance belong to this thread; the strings live through creation.
     unsafe {
         let window = CreateWindowExW(
-            0, wide(class).as_ptr(), wide(label).as_ptr(), WS_CHILD | WS_VISIBLE | style,
-            0, 0, 0, 0, parent, id as Handle, instance, null_mut(),
+            0,
+            wide(class).as_ptr(),
+            wide(label).as_ptr(),
+            WS_CHILD | WS_VISIBLE | style,
+            0,
+            0,
+            0,
+            0,
+            parent,
+            id as Handle,
+            instance,
+            null_mut(),
         );
         if !window.is_null() {
             SendMessageW(window, WM_SETFONT, GetStockObject(17) as usize, 1);
@@ -215,7 +252,11 @@ pub fn clear_list(hwnd: Hwnd) {
 
 pub fn add_result(hwnd: Hwnd, path: &Path) -> bool {
     use std::os::windows::ffi::OsStrExt;
-    let units: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let units: Vec<u16> = path
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
     // SAFETY: The standard string list box copies the supplied NUL-terminated path.
     unsafe { SendMessageW(hwnd, LB_ADDSTRING, 0, units.as_ptr() as isize) >= 0 }
 }
@@ -246,8 +287,22 @@ mod tests {
     fn native_layout_and_utf16() {
         assert_eq!(std::mem::size_of::<Point>(), 8);
         assert_eq!(std::mem::size_of::<MinMaxInfo>(), 40);
-        assert_eq!(std::mem::size_of::<Msg>(), if cfg!(target_pointer_width = "64") { 48 } else { 32 });
-        assert_eq!(std::mem::size_of::<WindowClass>(), if cfg!(target_pointer_width = "64") { 72 } else { 40 });
+        assert_eq!(
+            std::mem::size_of::<Msg>(),
+            if cfg!(target_pointer_width = "64") {
+                48
+            } else {
+                32
+            }
+        );
+        assert_eq!(
+            std::mem::size_of::<WindowClass>(),
+            if cfg!(target_pointer_width = "64") {
+                72
+            } else {
+                40
+            }
+        );
         assert_eq!(wide("Çığ"), vec![0x00c7, 0x0131, 0x011f, 0]);
     }
 }
