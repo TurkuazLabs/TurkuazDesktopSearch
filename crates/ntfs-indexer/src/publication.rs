@@ -153,12 +153,14 @@ pub(crate) fn publish(
                 let mut attempt = || {
                     check_cancel(cancel)?;
                     examined += 1;
-                    let candidate =
-                        match catalogue.resolve_candidate(root, FileReference(entry.file), limits.path)
-                        {
-                            Ok(candidate) => candidate,
-                            Err(error) => return candidate_failure(error),
-                        };
+                    let candidate = match catalogue.resolve_candidate(
+                        root,
+                        FileReference(entry.file),
+                        limits.path,
+                    ) {
+                        Ok(candidate) => candidate,
+                        Err(error) => return candidate_failure(error),
+                    };
                     if let Err(error) = verify(&candidate) {
                         return verification_failure(error);
                     }

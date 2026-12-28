@@ -826,7 +826,12 @@ mod publication {
             (6, PATH_ROOT, 0, "old.txt"),
         ] {
             builder
-                .push(file, parent, attributes, &name.encode_utf16().collect::<Vec<_>>())
+                .push(
+                    file,
+                    parent,
+                    attributes,
+                    &name.encode_utf16().collect::<Vec<_>>(),
+                )
                 .unwrap();
         }
         LiveCatalogue::new(builder.finish(), INITIAL, delta_limits()).unwrap()
@@ -863,7 +868,14 @@ mod publication {
         cancel: &AtomicBool,
         verify: impl FnMut(&CandidatePath<'_>) -> Result<(), VerificationError>,
     ) -> Result<PublishedResults, PublicationError> {
-        publish(catalogue, FileReference(PATH_ROOT), query, limits, cancel, verify)
+        publish(
+            catalogue,
+            FileReference(PATH_ROOT),
+            query,
+            limits,
+            cancel,
+            verify,
+        )
     }
 
     fn names(results: &PublishedResults) -> Vec<String> {
@@ -1034,24 +1046,51 @@ mod publication {
         let cancel = AtomicBool::new(false);
         let default = PublicationLimits::default();
         for limits in [
-            PublicationLimits { max_results: 0, ..default },
-            PublicationLimits { max_results: 1001, ..default },
-            PublicationLimits { max_candidates: 0, ..default },
-            PublicationLimits { max_candidates: 10_001, ..default },
-            PublicationLimits { max_result_units: 0, ..default },
-            PublicationLimits { max_result_units: usize::MAX, ..default },
             PublicationLimits {
-                path: PathLimits { max_depth: 0, ..default.path },
+                max_results: 0,
+                ..default
+            },
+            PublicationLimits {
+                max_results: 1001,
+                ..default
+            },
+            PublicationLimits {
+                max_candidates: 0,
+                ..default
+            },
+            PublicationLimits {
+                max_candidates: 10_001,
+                ..default
+            },
+            PublicationLimits {
+                max_result_units: 0,
+                ..default
+            },
+            PublicationLimits {
+                max_result_units: usize::MAX,
+                ..default
+            },
+            PublicationLimits {
+                path: PathLimits {
+                    max_depth: 0,
+                    ..default.path
+                },
                 ..default
             },
         ] {
             assert_eq!(
-                run(&catalogue, ".txt", limits, &cancel, |_| panic!("invalid request verified")).err(),
+                run(&catalogue, ".txt", limits, &cancel, |_| panic!(
+                    "invalid request verified"
+                ))
+                .err(),
                 Some(PublicationError::InvalidRequest)
             );
         }
         assert_eq!(
-            run(&catalogue, &"q".repeat(1025), default, &cancel, |_| panic!("oversized query verified")).err(),
+            run(&catalogue, &"q".repeat(1025), default, &cancel, |_| panic!(
+                "oversized query verified"
+            ))
+            .err(),
             Some(PublicationError::InvalidRequest)
         );
     }
@@ -1062,16 +1101,28 @@ mod publication {
         let cancel = AtomicBool::new(false);
         let limits = PublicationLimits::default();
         assert_eq!(
-            run(&catalogue, ".txt", limits, &cancel, |_| panic!("pending catalogue verified")).err(),
+            run(&catalogue, ".txt", limits, &cancel, |_| panic!(
+                "pending catalogue verified"
+            ))
+            .err(),
             Some(PublicationError::Unavailable)
         );
         let mut changes = source(
             vec![info(200), info(200)],
-            vec![(100, page(200, vec![event(1, PATH_ROOT, 101, HARD_LINK_CHANGE, "denied.txt")]))],
+            vec![(
+                100,
+                page(
+                    200,
+                    vec![event(1, PATH_ROOT, 101, HARD_LINK_CHANGE, "denied.txt")],
+                ),
+            )],
         );
         assert!(catalogue.refresh(&mut changes, 1, || false).is_err());
         assert_eq!(
-            run(&catalogue, ".txt", limits, &cancel, |_| panic!("invalid catalogue verified")).err(),
+            run(&catalogue, ".txt", limits, &cancel, |_| panic!(
+                "invalid catalogue verified"
+            ))
+            .err(),
             Some(PublicationError::Unavailable)
         );
     }
@@ -1081,10 +1132,22 @@ mod publication {
         let catalogue = ready();
         let cancel = AtomicBool::new(false);
         let limits = PublicationLimits::default();
-        assert!(run(&catalogue, "", limits, &cancel, |_| panic!("empty query verified"))
-            .unwrap().paths().is_empty());
+        assert!(run(&catalogue, "", limits, &cancel, |_| panic!(
+            "empty query verified"
+        ))
+        .unwrap()
+        .paths()
+        .is_empty());
         assert_eq!(
-            publish(&catalogue, FileReference(99), ".txt", limits, &cancel, |_| panic!("bad root verified")).err(),
+            publish(
+                &catalogue,
+                FileReference(99),
+                ".txt",
+                limits,
+                &cancel,
+                |_| panic!("bad root verified")
+            )
+            .err(),
             Some(PublicationError::Unavailable)
         );
     }
