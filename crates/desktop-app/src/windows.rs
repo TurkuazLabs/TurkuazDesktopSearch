@@ -73,8 +73,22 @@ impl View {
             ROOT_EDIT,
             WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
-        let start = child(hwnd, instance, "BUTTON", text::START, START, WS_TABSTOP | nt::BS_OWNERDRAW);
-        let stop = child(hwnd, instance, "BUTTON", text::STOP, STOP, WS_TABSTOP | nt::BS_OWNERDRAW);
+        let start = child(
+            hwnd,
+            instance,
+            "BUTTON",
+            text::START,
+            START,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
+        );
+        let stop = child(
+            hwnd,
+            instance,
+            "BUTTON",
+            text::STOP,
+            STOP,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
+        );
         let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
         let query = child(
             hwnd,
@@ -410,7 +424,10 @@ unsafe extern "system" fn window_proc(
         nt::WM_DRAWITEM => {
             let drawn = VIEW.with(|cell| {
                 let slot = cell.try_borrow().ok();
-                let paint = slot.as_ref().and_then(|slot| slot.as_ref()).and_then(|view| view.appearance.paint());
+                let paint = slot
+                    .as_ref()
+                    .and_then(|slot| slot.as_ref())
+                    .and_then(|view| view.appearance.paint());
                 // SAFETY: This is the synchronous WM_DRAWITEM branch.
                 unsafe { nt::draw_button(paint, lparam) }
             });

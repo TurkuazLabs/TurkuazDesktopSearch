@@ -172,7 +172,7 @@ pub fn os_theme() -> Option<SystemTheme> {
 
 pub fn local_minute() -> Minute {
     let mut time = [0u16; 8]; // SYSTEMTIME: hour at index 4, minute at index 5.
-    // SAFETY: Eight writable u16 fields have the documented SYSTEMTIME layout.
+                              // SAFETY: Eight writable u16 fields have the documented SYSTEMTIME layout.
     unsafe { GetLocalTime(time.as_mut_ptr()) };
     Minute::from_hm(time[4], time[5]).unwrap_or_else(|| Minute::from_hm(0, 0).unwrap())
 }
@@ -205,7 +205,11 @@ impl Brush {
     fn new(rgb: u32) -> Option<Self> {
         // SAFETY: Creates an exclusively owned GDI brush from a COLORREF.
         let handle = unsafe { CreateSolidBrush(colorref(rgb)) };
-        if handle.is_null() { None } else { Some(Self(handle)) }
+        if handle.is_null() {
+            None
+        } else {
+            Some(Self(handle))
+        }
     }
 }
 
@@ -247,7 +251,11 @@ impl Paint {
         } else {
             (self.palette.background, self.background.0)
         };
-        let text = if disabled { self.palette.text_muted } else { self.palette.text };
+        let text = if disabled {
+            self.palette.text_muted
+        } else {
+            self.palette.text
+        };
         // SAFETY: The caller supplies the live message DC. The brush outlives painting.
         unsafe {
             SetTextColor(dc, colorref(text));
@@ -257,9 +265,16 @@ impl Paint {
     }
 
     pub fn erase(&self, hwnd: Hwnd, dc: Handle) -> bool {
-        let mut rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+        let mut rect = Rect {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
         // SAFETY: A live window/DC and initialized rectangle; FillRect does not retain it.
-        unsafe { GetClientRect(hwnd, &mut rect) != 0 && FillRect(dc, &rect, self.background.0) != 0 }
+        unsafe {
+            GetClientRect(hwnd, &mut rect) != 0 && FillRect(dc, &rect, self.background.0) != 0
+        }
     }
 }
 
@@ -305,14 +320,30 @@ pub unsafe fn draw_button(paint: Option<&Paint>, lparam: isize) -> bool {
             };
             (brush, colorref(text), p.border.0, p.focus.0)
         } else {
-            let (bg, fg) = if disabled { (15, 17) } else if pressed { (13, 14) } else { (15, 18) };
-            (GetSysColorBrush(bg), GetSysColor(fg), GetSysColorBrush(6), GetSysColorBrush(8))
+            let (bg, fg) = if disabled {
+                (15, 17)
+            } else if pressed {
+                (13, 14)
+            } else {
+                (15, 18)
+            };
+            (
+                GetSysColorBrush(bg),
+                GetSysColor(fg),
+                GetSysColorBrush(6),
+                GetSysColorBrush(8),
+            )
         };
         FillRect(item.dc, &rect, background);
         FrameRect(item.dc, &rect, border);
         let old_mode = SetBkMode(item.dc, 1);
         let old_color = SetTextColor(item.dc, foreground);
-        let flags = 0x0025 | if item.item_state & 0x0100 != 0 { 0x00100000 } else { 0 };
+        let flags = 0x0025
+            | if item.item_state & 0x0100 != 0 {
+                0x00100000
+            } else {
+                0
+            };
         DrawTextW(item.dc, label.as_ptr(), -1, &mut rect, flags);
         SetTextColor(item.dc, old_color);
         SetBkMode(item.dc, old_mode);
@@ -338,8 +369,22 @@ mod tests {
     fn native_palette_brushes_and_abi() {
         assert_eq!(colorref(0x123456), 0x563412);
         assert_eq!(std::mem::size_of::<Rect>(), 16);
-        assert_eq!(std::mem::size_of::<DrawItem>(), if cfg!(target_pointer_width = "64") { 64 } else { 48 });
-        assert_eq!(std::mem::size_of::<HighContrast>(), if cfg!(target_pointer_width = "64") { 16 } else { 12 });
+        assert_eq!(
+            std::mem::size_of::<DrawItem>(),
+            if cfg!(target_pointer_width = "64") {
+                64
+            } else {
+                48
+            }
+        );
+        assert_eq!(
+            std::mem::size_of::<HighContrast>(),
+            if cfg!(target_pointer_width = "64") {
+                16
+            } else {
+                12
+            }
+        );
         for theme in [Theme::Light, Theme::Dark, Theme::Turkuaz] {
             assert!(Paint::new(theme).is_some());
         }
@@ -354,7 +399,10 @@ mod tests {
         // SAFETY: Deletes only the isolated per-test key, never the real preferences.
         let removed = unsafe { RegDeleteKeyW(current_user(), wide(&key).as_ptr()) };
         assert!(written);
-        assert_eq!(read.and_then(Preferences::decode), Some(Preferences::default()));
+        assert_eq!(
+            read.and_then(Preferences::decode),
+            Some(Preferences::default())
+        );
         assert_eq!(removed, 0);
     }
 }

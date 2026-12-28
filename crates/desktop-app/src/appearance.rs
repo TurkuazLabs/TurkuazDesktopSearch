@@ -28,7 +28,11 @@ struct Combo(Hwnd);
 impl Combo {
     fn new(hwnd: Hwnd, instance: Handle, id: usize, labels: &[&str]) -> Option<Self> {
         let control = child(
-            hwnd, instance, "COMBOBOX", "", id,
+            hwnd,
+            instance,
+            "COMBOBOX",
+            "",
+            id,
             WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
         );
         if control.is_null() {
@@ -36,7 +40,8 @@ impl Combo {
         }
         for label in labels {
             // SAFETY: A standard combobox copies the synchronous NUL-terminated label.
-            if unsafe { SendMessageW(control, CB_ADDSTRING, 0, wide(label).as_ptr() as isize) } < 0 {
+            if unsafe { SendMessageW(control, CB_ADDSTRING, 0, wide(label).as_ptr() as isize) } < 0
+            {
                 return None;
             }
         }
@@ -83,18 +88,52 @@ impl Appearance {
         let method = Combo::new(hwnd, instance, METHOD_CHOICE, &text::METHOD_OPTIONS)?;
         let light_label = child(hwnd, instance, "STATIC", text::LIGHT_START, 0, 0);
         let light = child(
-            hwnd, instance, "EDIT", "", LIGHT_TIME, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            hwnd,
+            instance,
+            "EDIT",
+            "",
+            LIGHT_TIME,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
         let dark_label = child(hwnd, instance, "STATIC", text::DARK_START, 0, 0);
         let dark = child(
-            hwnd, instance, "EDIT", "", DARK_TIME, WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            hwnd,
+            instance,
+            "EDIT",
+            "",
+            DARK_TIME,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
-        let apply = child(hwnd, instance, "BUTTON", text::APPLY_TIME, APPLY, WS_TABSTOP | nt::BS_OWNERDRAW);
-        let reset = child(hwnd, instance, "BUTTON", text::RESET_THEME, RESET, WS_TABSTOP | nt::BS_OWNERDRAW);
+        let apply = child(
+            hwnd,
+            instance,
+            "BUTTON",
+            text::APPLY_TIME,
+            APPLY,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
+        );
+        let reset = child(
+            hwnd,
+            instance,
+            "BUTTON",
+            text::RESET_THEME,
+            RESET,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
+        );
         let info = child(hwnd, instance, "STATIC", "", 0, 0);
-        if [choice_label, method_label, light_label, light, dark_label, dark, apply, reset, info]
-            .iter()
-            .any(|handle| handle.is_null())
+        if [
+            choice_label,
+            method_label,
+            light_label,
+            light,
+            dark_label,
+            dark,
+            apply,
+            reset,
+            info,
+        ]
+        .iter()
+        .any(|handle| handle.is_null())
         {
             return None;
         }
@@ -104,9 +143,24 @@ impl Appearance {
             SendMessageW(dark, EM_SETLIMITTEXT, 5, 0);
         }
         let mut view = Self {
-            hwnd, choice_label, choice, method_label, method, light_label, light,
-            dark_label, dark, apply, reset, info, preferences, current: None,
-            paint: None, last_refresh: None, error: None, info_text: String::new(),
+            hwnd,
+            choice_label,
+            choice,
+            method_label,
+            method,
+            light_label,
+            light,
+            dark_label,
+            dark,
+            apply,
+            reset,
+            info,
+            preferences,
+            current: None,
+            paint: None,
+            last_refresh: None,
+            error: None,
+            info_text: String::new(),
         };
         view.sync_controls();
         view.refresh(true);
@@ -151,7 +205,8 @@ impl Appearance {
     pub fn command(&mut self, id: usize, notification: usize) -> bool {
         match (id, notification) {
             (THEME_CHOICE, CBN_SELCHANGE) => {
-                if let Some(selection) = self.choice.selected().and_then(|i| Selection::ALL.get(i)) {
+                if let Some(selection) = self.choice.selected().and_then(|i| Selection::ALL.get(i))
+                {
                     self.preferences.selection = *selection;
                     self.persist();
                 }
@@ -165,7 +220,9 @@ impl Appearance {
             (APPLY, 0) => {
                 let light = Minute::parse(&get_text(self.light));
                 let dark = Minute::parse(&get_text(self.dark));
-                let schedule = light.zip(dark).and_then(|(light, dark)| self.preferences.with_schedule(light, dark));
+                let schedule = light
+                    .zip(dark)
+                    .and_then(|(light, dark)| self.preferences.with_schedule(light, dark));
                 if let Some(preferences) = schedule {
                     self.preferences = preferences;
                     self.persist();
@@ -197,11 +254,17 @@ impl Appearance {
     // @reason Clock changes, resume, system preference and high contrast must not clear search state.
     // @contract Repaint alone; actual data and keyboard focus remain owned by the existing window.
     pub fn refresh(&mut self, force: bool) {
-        if !force && self.last_refresh.is_some_and(|time| time.elapsed() < REFRESH_INTERVAL) {
+        if !force
+            && self
+                .last_refresh
+                .is_some_and(|time| time.elapsed() < REFRESH_INTERVAL)
+        {
             return;
         }
         self.last_refresh = Some(Instant::now());
-        let system = if self.preferences.selection == Selection::Auto && self.preferences.method == AutoMethod::System {
+        let system = if self.preferences.selection == Selection::Auto
+            && self.preferences.method == AutoMethod::System
+        {
             nt::os_theme()
         } else {
             None

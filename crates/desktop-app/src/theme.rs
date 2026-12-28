@@ -73,7 +73,10 @@ impl Minute {
 
     pub fn parse(value: &str) -> Option<Self> {
         let bytes = value.as_bytes();
-        if bytes.len() != 5 || bytes[2] != b':' || ![0, 1, 3, 4].iter().all(|&i| bytes[i].is_ascii_digit()) {
+        if bytes.len() != 5
+            || bytes[2] != b':'
+            || ![0, 1, 3, 4].iter().all(|&i| bytes[i].is_ascii_digit())
+        {
             return None;
         }
         let pair = |i: usize| u16::from(bytes[i] - b'0') * 10 + u16::from(bytes[i + 1] - b'0');
@@ -135,7 +138,11 @@ impl Preferences {
             } else {
                 now >= self.light_start || now < self.dark_start
             };
-            if is_light { Theme::Light } else { Theme::Dark }
+            if is_light {
+                Theme::Light
+            } else {
+                Theme::Dark
+            }
         };
         let (theme, fallback) = match self.selection {
             Selection::Light => (Theme::Light, false),
@@ -249,39 +256,237 @@ mod tests {
     fn normalized_resolution_contract() {
         // Values mapped to the reviewed 18-case policy contract, without distributing its source file.
         let cases = [
-            ("before-light", Selection::Auto, AutoMethod::Time, "06:59", "07:00", "19:00", None, Theme::Dark, false),
-            ("light-start", Selection::Auto, AutoMethod::Time, "07:00", "07:00", "19:00", None, Theme::Light, false),
-            ("before-dark", Selection::Auto, AutoMethod::Time, "18:59", "07:00", "19:00", None, Theme::Light, false),
-            ("dark-start", Selection::Auto, AutoMethod::Time, "19:00", "07:00", "19:00", None, Theme::Dark, false),
-            ("midnight", Selection::Auto, AutoMethod::Time, "00:00", "07:00", "19:00", None, Theme::Dark, false),
-            ("custom-start", Selection::Auto, AutoMethod::Time, "08:15", "08:15", "20:45", None, Theme::Light, false),
-            ("custom-end", Selection::Auto, AutoMethod::Time, "20:45", "08:15", "20:45", None, Theme::Dark, false),
-            ("wrap-before", Selection::Auto, AutoMethod::Time, "19:59", "20:00", "06:00", None, Theme::Dark, false),
-            ("wrap-start", Selection::Auto, AutoMethod::Time, "20:00", "20:00", "06:00", None, Theme::Light, false),
-            ("wrap-midnight", Selection::Auto, AutoMethod::Time, "00:00", "20:00", "06:00", None, Theme::Light, false),
-            ("wrap-end", Selection::Auto, AutoMethod::Time, "06:00", "20:00", "06:00", None, Theme::Dark, false),
-            ("manual-light", Selection::Light, AutoMethod::Time, "23:00", "07:00", "19:00", Some(SystemTheme::Dark), Theme::Light, false),
-            ("manual-dark", Selection::Dark, AutoMethod::System, "12:00", "07:00", "19:00", Some(SystemTheme::Light), Theme::Dark, false),
-            ("manual-turkuaz", Selection::Turkuaz, AutoMethod::System, "23:00", "07:00", "19:00", Some(SystemTheme::Dark), Theme::Turkuaz, false),
-            ("os-light", Selection::Auto, AutoMethod::System, "23:00", "07:00", "19:00", Some(SystemTheme::Light), Theme::Light, false),
-            ("os-dark", Selection::Auto, AutoMethod::System, "12:00", "07:00", "19:00", Some(SystemTheme::Dark), Theme::Dark, false),
-            ("os-unavailable-light", Selection::Auto, AutoMethod::System, "12:00", "07:00", "19:00", None, Theme::Light, true),
-            ("os-unavailable-dark", Selection::Auto, AutoMethod::System, "23:00", "07:00", "19:00", None, Theme::Dark, true),
+            (
+                "before-light",
+                Selection::Auto,
+                AutoMethod::Time,
+                "06:59",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Dark,
+                false,
+            ),
+            (
+                "light-start",
+                Selection::Auto,
+                AutoMethod::Time,
+                "07:00",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Light,
+                false,
+            ),
+            (
+                "before-dark",
+                Selection::Auto,
+                AutoMethod::Time,
+                "18:59",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Light,
+                false,
+            ),
+            (
+                "dark-start",
+                Selection::Auto,
+                AutoMethod::Time,
+                "19:00",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Dark,
+                false,
+            ),
+            (
+                "midnight",
+                Selection::Auto,
+                AutoMethod::Time,
+                "00:00",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Dark,
+                false,
+            ),
+            (
+                "custom-start",
+                Selection::Auto,
+                AutoMethod::Time,
+                "08:15",
+                "08:15",
+                "20:45",
+                None,
+                Theme::Light,
+                false,
+            ),
+            (
+                "custom-end",
+                Selection::Auto,
+                AutoMethod::Time,
+                "20:45",
+                "08:15",
+                "20:45",
+                None,
+                Theme::Dark,
+                false,
+            ),
+            (
+                "wrap-before",
+                Selection::Auto,
+                AutoMethod::Time,
+                "19:59",
+                "20:00",
+                "06:00",
+                None,
+                Theme::Dark,
+                false,
+            ),
+            (
+                "wrap-start",
+                Selection::Auto,
+                AutoMethod::Time,
+                "20:00",
+                "20:00",
+                "06:00",
+                None,
+                Theme::Light,
+                false,
+            ),
+            (
+                "wrap-midnight",
+                Selection::Auto,
+                AutoMethod::Time,
+                "00:00",
+                "20:00",
+                "06:00",
+                None,
+                Theme::Light,
+                false,
+            ),
+            (
+                "wrap-end",
+                Selection::Auto,
+                AutoMethod::Time,
+                "06:00",
+                "20:00",
+                "06:00",
+                None,
+                Theme::Dark,
+                false,
+            ),
+            (
+                "manual-light",
+                Selection::Light,
+                AutoMethod::Time,
+                "23:00",
+                "07:00",
+                "19:00",
+                Some(SystemTheme::Dark),
+                Theme::Light,
+                false,
+            ),
+            (
+                "manual-dark",
+                Selection::Dark,
+                AutoMethod::System,
+                "12:00",
+                "07:00",
+                "19:00",
+                Some(SystemTheme::Light),
+                Theme::Dark,
+                false,
+            ),
+            (
+                "manual-turkuaz",
+                Selection::Turkuaz,
+                AutoMethod::System,
+                "23:00",
+                "07:00",
+                "19:00",
+                Some(SystemTheme::Dark),
+                Theme::Turkuaz,
+                false,
+            ),
+            (
+                "os-light",
+                Selection::Auto,
+                AutoMethod::System,
+                "23:00",
+                "07:00",
+                "19:00",
+                Some(SystemTheme::Light),
+                Theme::Light,
+                false,
+            ),
+            (
+                "os-dark",
+                Selection::Auto,
+                AutoMethod::System,
+                "12:00",
+                "07:00",
+                "19:00",
+                Some(SystemTheme::Dark),
+                Theme::Dark,
+                false,
+            ),
+            (
+                "os-unavailable-light",
+                Selection::Auto,
+                AutoMethod::System,
+                "12:00",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Light,
+                true,
+            ),
+            (
+                "os-unavailable-dark",
+                Selection::Auto,
+                AutoMethod::System,
+                "23:00",
+                "07:00",
+                "19:00",
+                None,
+                Theme::Dark,
+                true,
+            ),
         ];
         for (name, selection, method, now, light, dark, system, theme, fallback) in cases {
-            let prefs = Preferences { selection, method, ..Preferences::default() }
-                .with_schedule(time(light), time(dark))
-                .unwrap();
-            assert_eq!(prefs.resolve(time(now), system), Resolution { theme, fallback }, "{name}");
+            let prefs = Preferences {
+                selection,
+                method,
+                ..Preferences::default()
+            }
+            .with_schedule(time(light), time(dark))
+            .unwrap();
+            assert_eq!(
+                prefs.resolve(time(now), system),
+                Resolution { theme, fallback },
+                "{name}"
+            );
         }
     }
 
     #[test]
     fn rejects_invalid_minutes_and_equal_schedule() {
-        for value in ["24:00", "19:60", "7:00", "07:0", "-1:00", "12:ab", "１２:00"] {
+        for value in [
+            "24:00",
+            "19:60",
+            "7:00",
+            "07:0",
+            "-1:00",
+            "12:ab",
+            "１２:00",
+        ] {
             assert!(Minute::parse(value).is_none(), "{value}");
         }
-        assert!(Preferences::default().with_schedule(time("07:00"), time("07:00")).is_none());
+        assert!(Preferences::default()
+            .with_schedule(time("07:00"), time("07:00"))
+            .is_none());
         assert!(Minute::from_hm(u16::MAX, 0).is_none());
         assert_eq!(time("08:05").display(), "08:05");
     }
@@ -290,9 +495,13 @@ mod tests {
     fn preference_encoding_roundtrips_and_rejects_bad_schema() {
         for selection in Selection::ALL {
             for method in AutoMethod::ALL {
-                let prefs = Preferences { selection, method, ..Preferences::default() }
-                    .with_schedule(time("20:15"), time("06:45"))
-                    .unwrap();
+                let prefs = Preferences {
+                    selection,
+                    method,
+                    ..Preferences::default()
+                }
+                .with_schedule(time("20:15"), time("06:45"))
+                .unwrap();
                 assert_eq!(Preferences::decode(prefs.encode()), Some(prefs));
             }
         }
@@ -308,7 +517,11 @@ mod tests {
     fn luminance(rgb: u32) -> f64 {
         let channel = |shift| {
             let value = f64::from((rgb >> shift) & 0xffu32) / 255.0;
-            if value <= 0.04045 { value / 12.92 } else { ((value + 0.055) / 1.055).powf(2.4) }
+            if value <= 0.04045 {
+                value / 12.92
+            } else {
+                ((value + 0.055) / 1.055).powf(2.4)
+            }
         };
         0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0)
     }
