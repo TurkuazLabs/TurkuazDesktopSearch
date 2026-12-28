@@ -637,10 +637,8 @@ mod tests {
 
                 // Synthetic folder reply goes through the actual native list
                 // publication path; changing controls rejects a stale reply.
-                let root = std::env::temp_dir().join(format!(
-                    "tds-ui-result-fixture-{}",
-                    std::process::id()
-                ));
+                let root = std::env::temp_dir()
+                    .join(format!("tds-ui-result-fixture-{}", std::process::id()));
                 std::fs::create_dir(&root).unwrap();
                 let file = root.join("Çözüm.txt");
                 std::fs::write(&file, b"fixture").unwrap();

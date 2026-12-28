@@ -114,7 +114,13 @@ mod tests {
         let outside = root.with_file_name("other-synthetic-scope").join("file");
         assert!(relative_units(&root, &outside).is_none());
         assert!(relative_units(&root, &root).is_none());
-        for path in ["..\\outside", "C:\\outside", "\\outside", "NUL.txt", "a:stream"] {
+        for path in [
+            "..\\outside",
+            "C:\\outside",
+            "\\outside",
+            "NUL.txt",
+            "a:stream",
+        ] {
             assert!(display_path(&root, &path.encode_utf16().collect::<Vec<_>>()).is_none());
         }
         let path = root.join("dir").join("Çözüm.txt");

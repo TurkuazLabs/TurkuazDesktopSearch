@@ -57,7 +57,6 @@ pub fn valid_windows_component(name: &[u16]) -> bool {
     !reserved_device(name)
 }
 
-
 /// A structurally valid Windows relative path, not authorization.
 /// No drive, namespace, root separator, stream, alias or traversal is accepted.
 pub fn valid_relative_path(path: &[u16]) -> bool {
@@ -133,16 +132,33 @@ mod tests {
     #[test]
     fn relative_paths_reject_absolute_alias_stream_and_traversal() {
         for path in [
-            "", ".", "..", "C:sample", "C:\\sample", "\\server\\share", "\\sample",
-            "dir\\..\\sample", "dir\\\\sample", "dir\\", "a/b", "a:stream",
-            "CON.txt", "dir\\COM¹.txt", "NUL", "folder.\\sample", "file ",
-            "a\0b", "a\nb",
+            "",
+            ".",
+            "..",
+            "C:sample",
+            "C:\\sample",
+            "\\server\\share",
+            "\\sample",
+            "dir\\..\\sample",
+            "dir\\\\sample",
+            "dir\\",
+            "a/b",
+            "a:stream",
+            "CON.txt",
+            "dir\\COM¹.txt",
+            "NUL",
+            "folder.\\sample",
+            "file ",
+            "a\0b",
+            "a\nb",
         ] {
             assert!(!valid_relative_path(&wide(path)));
         }
         assert!(!valid_relative_path(&[0xd800]));
         assert!(!valid_relative_path(&vec![65; MAX_COMPONENT_UNITS + 1]));
-        assert!(!valid_relative_path(&wide(&["a"; MAX_RELATIVE_DEPTH + 1].join("\\"))));
+        assert!(!valid_relative_path(&wide(
+            &["a"; MAX_RELATIVE_DEPTH + 1].join("\\")
+        )));
         assert!(valid_relative_path(&wide("örnek\\ÇÖZÜM 📁.txt")));
     }
 

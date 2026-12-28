@@ -10,9 +10,11 @@ use crate::{live::LiveEntryRef, FileReference};
 use std::io;
 use std::mem::size_of;
 pub(crate) use turkuaz_search_core::valid_windows_component as valid_component;
-use turkuaz_search_core::{VolumeIndex, MAX_RELATIVE_DEPTH as MAX_DEPTH, MAX_RELATIVE_UNITS, PATH_SEPARATOR as SEPARATOR};
 #[cfg(test)]
 use turkuaz_search_core::MAX_COMPONENT_UNITS;
+use turkuaz_search_core::{
+    VolumeIndex, MAX_RELATIVE_DEPTH as MAX_DEPTH, MAX_RELATIVE_UNITS, PATH_SEPARATOR as SEPARATOR,
+};
 
 const DIRECTORY: u32 = 0x10;
 const REPARSE_POINT: u32 = 0x400;

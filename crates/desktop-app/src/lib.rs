@@ -360,7 +360,9 @@ mod tests {
             Some(SearchError::Cancelled)
         );
         assert_eq!(
-            index.search_batch(&"a".repeat(QUERY_LIMIT + 1), &cancel).err(),
+            index
+                .search_batch(&"a".repeat(QUERY_LIMIT + 1), &cancel)
+                .err(),
             Some(SearchError::InvalidQuery)
         );
     }
