@@ -421,8 +421,13 @@ impl LiveNtfsIndex {
         file: FileReference,
         limits: PathLimits,
     ) -> Result<CandidatePath<'_>, VerificationError> {
-        let binding = self.bound_root.as_ref().ok_or(VerificationError::UnboundRoot)?;
-        Ok(self.catalogue.resolve_candidate(binding.reference(), file, limits)?)
+        let binding = self
+            .bound_root
+            .as_ref()
+            .ok_or(VerificationError::UnboundRoot)?;
+        Ok(self
+            .catalogue
+            .resolve_candidate(binding.reference(), file, limits)?)
     }
 
     /// Check a bounded candidate using the *current non-elevated process*
@@ -438,8 +443,13 @@ impl LiveNtfsIndex {
         cancel: &AtomicBool,
     ) -> Result<(), VerificationError> {
         access::require_normal_user()?;
-        let binding = self.bound_root.as_ref().ok_or(VerificationError::UnboundRoot)?;
-        let candidate = self.catalogue.resolve_candidate(binding.reference(), file, limits)?;
+        let binding = self
+            .bound_root
+            .as_ref()
+            .ok_or(VerificationError::UnboundRoot)?;
+        let candidate = self
+            .catalogue
+            .resolve_candidate(binding.reference(), file, limits)?;
         access::verify_current_user(binding, &candidate, cancel)
     }
 

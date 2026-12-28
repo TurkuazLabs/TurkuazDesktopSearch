@@ -93,38 +93,98 @@ mod tests {
     #[test]
     fn exact_full_identity_and_volume_checked() {
         let expected = file();
-        assert_eq!(check_identity(expected, expected.volume_serial, expected.file, false), Ok(()));
-        assert_eq!(check_identity(expected, expected.volume_serial ^ (1 << 40), expected.file, false), Err(VerificationError::IdentityMismatch));
-        assert_eq!(check_identity(expected, expected.volume_serial, FileReference(expected.file.0 ^ (1 << 48)), false), Err(VerificationError::IdentityMismatch));
+        assert_eq!(
+            check_identity(expected, expected.volume_serial, expected.file, false),
+            Ok(())
+        );
+        assert_eq!(
+            check_identity(
+                expected,
+                expected.volume_serial ^ (1 << 40),
+                expected.file,
+                false
+            ),
+            Err(VerificationError::IdentityMismatch)
+        );
+        assert_eq!(
+            check_identity(
+                expected,
+                expected.volume_serial,
+                FileReference(expected.file.0 ^ (1 << 48)),
+                false
+            ),
+            Err(VerificationError::IdentityMismatch)
+        );
     }
 
     #[test]
     fn reparse_type_and_link_count_fail_closed() {
         let expected = file();
-        let check = |actual, directory| check_identity(actual, expected.volume_serial, expected.file, directory);
-        assert_eq!(check(Identity { attributes: REPARSE_POINT, ..expected }, false), Err(VerificationError::ReparsePoint));
-        assert_eq!(check(Identity { attributes: DIRECTORY, ..expected }, false), Err(VerificationError::TypeMismatch));
+        let check = |actual, directory| {
+            check_identity(actual, expected.volume_serial, expected.file, directory)
+        };
+        assert_eq!(
+            check(
+                Identity {
+                    attributes: REPARSE_POINT,
+                    ..expected
+                },
+                false
+            ),
+            Err(VerificationError::ReparsePoint)
+        );
+        assert_eq!(
+            check(
+                Identity {
+                    attributes: DIRECTORY,
+                    ..expected
+                },
+                false
+            ),
+            Err(VerificationError::TypeMismatch)
+        );
         assert_eq!(check(expected, true), Err(VerificationError::TypeMismatch));
         for links in [0, 2, u32::MAX] {
-            assert_eq!(check(Identity { links, ..expected }, false), Err(VerificationError::AmbiguousHardLink));
+            assert_eq!(
+                check(Identity { links, ..expected }, false),
+                Err(VerificationError::AmbiguousHardLink)
+            );
         }
-        assert_eq!(check(Identity { attributes: DIRECTORY, links: 2, ..expected }, true), Ok(()));
+        assert_eq!(
+            check(
+                Identity {
+                    attributes: DIRECTORY,
+                    links: 2,
+                    ..expected
+                },
+                true
+            ),
+            Ok(())
+        );
     }
 
     #[test]
     fn failure_surface_is_name_free() {
         // Exercise every cross-platform error contract; native use is Windows-only.
         let errors = [
-            VerificationError::UnboundRoot, VerificationError::InvalidVolumeRoot,
-            VerificationError::NotNormalUser, VerificationError::from(CandidateError::Cycle),
-            VerificationError::AccessDenied, VerificationError::OpenFailed,
-            VerificationError::MetadataUnavailable, VerificationError::IdentityMismatch,
-            VerificationError::ReparsePoint, VerificationError::TypeMismatch,
-            VerificationError::AmbiguousHardLink, VerificationError::Cancelled,
+            VerificationError::UnboundRoot,
+            VerificationError::InvalidVolumeRoot,
+            VerificationError::NotNormalUser,
+            VerificationError::from(CandidateError::Cycle),
+            VerificationError::AccessDenied,
+            VerificationError::OpenFailed,
+            VerificationError::MetadataUnavailable,
+            VerificationError::IdentityMismatch,
+            VerificationError::ReparsePoint,
+            VerificationError::TypeMismatch,
+            VerificationError::AmbiguousHardLink,
+            VerificationError::Cancelled,
             VerificationError::Allocation,
         ];
         for error in errors {
-            assert!(error.to_string().starts_with("NTFS native verification rejected:"));
+            assert!(error
+                .to_string()
+                .starts_with("NTFS native verification rejected:"));
         }
     }
 }
