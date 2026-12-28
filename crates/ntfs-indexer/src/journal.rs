@@ -15,6 +15,7 @@ pub(crate) const FILE_DELETE: u32 = 0x0000_0200;
 pub(crate) const RENAME_OLD_NAME: u32 = 0x0000_1000;
 pub(crate) const RENAME_NEW_NAME: u32 = 0x0000_2000;
 pub(crate) const HARD_LINK_CHANGE: u32 = 0x0001_0000;
+pub(crate) const REPARSE_POINT_CHANGE: u32 = 0x0010_0000;
 pub(crate) const CLOSE: u32 = 0x8000_0000;
 
 const CURSOR_BYTES: usize = 8;

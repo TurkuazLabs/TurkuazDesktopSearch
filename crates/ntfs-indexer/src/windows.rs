@@ -6,11 +6,12 @@
 // Aciklama: Salt okunur MFT ve USN gunlugu kontrol kodlari.
 // Bagimli Oldugu Katman: Windows Kernel32
 
-use super::{decode_batch, Batch, DriveLetter};
+use super::{decode_batch, Batch, DriveLetter, FileReference};
 use crate::journal::{
     decode_info, decode_page, JournalCheckpoint, JournalInfo, JournalPage, JournalSource,
 };
 use crate::live::{DeltaLimits, LiveCatalogue, LiveEntryRef, RefreshStatus};
+use crate::path::{CandidateError, CandidatePath, PathLimits};
 use std::ffi::c_void;
 use std::io;
 use std::mem::size_of;
@@ -381,6 +382,24 @@ impl LiveNtfsIndex {
     /// Search only after a successful catch-up, as of the last known cursor.
     pub fn search(&self, query: &str, limit: usize) -> io::Result<Vec<LiveEntryRef<'_>>> {
         self.catalogue.search(query, limit)
+    }
+
+    /// Build only an untrusted relative candidate on the last caught-up catalogue.
+    /// The caller must independently establish the full root reference on this
+    /// exact opened volume. This does not perform native access or authorization;
+    /// in particular it does not validate existing hard links or current ACLs.
+    pub fn resolve_candidate(
+        &self,
+        root: FileReference,
+        file: FileReference,
+        limits: PathLimits,
+    ) -> Result<CandidatePath<'_>, CandidateError> {
+        self.catalogue.resolve_candidate(root, file, limits)
+    }
+
+    /// Estimated additional retained lookup storage, excluding allocator overhead.
+    pub fn reference_lookup_bytes(&self) -> usize {
+        self.catalogue.reference_lookup_bytes()
     }
 
     pub fn checkpoint(&self) -> Option<JournalCheckpoint> {

@@ -8,10 +8,11 @@
 
 use crate::journal::{
     JournalCheckpoint, JournalPage, JournalRecord, JournalSource, CLOSE, FILE_CREATE, FILE_DELETE,
-    HARD_LINK_CHANGE, RENAME_NEW_NAME, RENAME_OLD_NAME,
+    HARD_LINK_CHANGE, RENAME_NEW_NAME, RENAME_OLD_NAME, REPARSE_POINT_CHANGE,
 };
-use crate::Record;
-use std::collections::{HashMap, HashSet};
+use crate::path::{self, CandidateError, CandidatePath, PathLimits, ReferenceLookup};
+use crate::{FileReference, Record};
+use std::collections::HashMap;
 use std::io;
 use turkuaz_search_core::VolumeIndex;
 
@@ -75,6 +76,7 @@ impl Change {
 
 pub(crate) struct LiveCatalogue {
     base: VolumeIndex,
+    references: ReferenceLookup,
     checkpoint: JournalCheckpoint,
     limits: DeltaLimits,
     edits: HashMap<u64, Change>,
@@ -91,22 +93,11 @@ impl LiveCatalogue {
         checkpoint: JournalCheckpoint,
         limits: DeltaLimits,
     ) -> io::Result<Self> {
-        // The delta has one entry per full NTFS reference. Refuse a
-        // baseline with observed aliases instead of conflating them.
-        let mut references = HashSet::new();
-        references
-            .try_reserve(base.len())
-            .map_err(io::Error::other)?;
-        for ordinal in 0..base.len() {
-            let entry = base.get(ordinal).expect("valid ordinal");
-            if !references.insert(entry.file) {
-                return Err(rebuild(
-                    "duplicate baseline identity; live index unsupported",
-                ));
-            }
-        }
+        // Retain a compact lookup instead of a transient duplicate HashSet.
+        let references = ReferenceLookup::build(&base)?;
         Ok(Self {
             base,
+            references,
             checkpoint,
             limits,
             edits: HashMap::new(),
@@ -165,6 +156,45 @@ impl LiveCatalogue {
             }
         }
         Ok(results)
+    }
+
+    fn find(&self, file: FileReference) -> Option<LiveEntryRef<'_>> {
+        if let Some(change) = self.edits.get(&file.0) {
+            return match change {
+                Change::Present(edit) => Some(LiveEntryRef {
+                    file: file.0,
+                    parent: edit.parent,
+                    attributes: edit.attributes,
+                    name: &edit.name,
+                }),
+                Change::Removed | Change::AwaitingRename => None,
+            };
+        }
+        let entry = self.base.get(self.references.ordinal(file)?)?;
+        Some(LiveEntryRef {
+            file: entry.file,
+            parent: entry.parent,
+            attributes: entry.attributes,
+            name: entry.name,
+        })
+    }
+
+    /// Resolve against the same overlay used by search, never a stale base path.
+    pub(crate) fn resolve_candidate(
+        &self,
+        root: FileReference,
+        file: FileReference,
+        limits: PathLimits,
+    ) -> Result<CandidatePath<'_>, CandidateError> {
+        match self.state {
+            State::Ready => path::resolve(root, file, limits, |reference| self.find(reference)),
+            State::Pending => Err(CandidateError::NotCaughtUp),
+            State::Invalid => Err(CandidateError::CatalogueInvalid),
+        }
+    }
+
+    pub(crate) fn reference_lookup_bytes(&self) -> usize {
+        self.references.allocated_bytes()
     }
 
     // @dev-id TDS-JOURNAL-003
@@ -265,6 +295,9 @@ impl LiveCatalogue {
         let file = record.file.0;
         if reason & HARD_LINK_CHANGE != 0 {
             return Err(rebuild("hard link change; rebuild required"));
+        }
+        if reason & REPARSE_POINT_CHANGE != 0 {
+            return Err(rebuild("reparse point change; rebuild required"));
         }
         if reason & FILE_DELETE != 0 {
             return self.put(file, Change::Removed);

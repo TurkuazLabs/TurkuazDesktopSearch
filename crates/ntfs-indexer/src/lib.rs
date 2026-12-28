@@ -17,6 +17,8 @@
 mod journal;
 #[cfg(any(windows, test))]
 mod live;
+#[cfg(any(windows, test))]
+mod path;
 mod record;
 #[cfg(any(windows, test))]
 mod snapshot;
@@ -29,6 +31,8 @@ mod windows;
 pub use journal::JournalCheckpoint;
 #[cfg(windows)]
 pub use live::{DeltaLimits, LiveEntryRef, RefreshStatus};
+#[cfg(windows)]
+pub use path::{CandidateComponent, CandidateError, CandidatePath, PathLimits};
 #[cfg(windows)]
 pub use windows::{LiveNtfsIndex, NtfsEnumerator};
 
