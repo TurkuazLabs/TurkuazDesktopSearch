@@ -408,3 +408,134 @@ fn distinct_reference_sequence_bits_are_not_conflated() {
     assert!(ids(&catalogue, "old", 1).is_empty());
     assert_eq!(ids(&catalogue, "new", 1), [reused]);
 }
+
+// Opt-in release-profile benchmark, invoked explicitly by CI. Simulated
+// decoded journal pages only; no filesystem or kernel I/O.
+#[test]
+#[ignore = "run explicitly in release profile for synthetic timing"]
+fn benchmark_live_delta() {
+    use std::hint::black_box;
+    use std::time::{Duration, Instant};
+
+    const COUNT: u64 = 1_000_000;
+    const SAMPLES: usize = 21;
+    let mut builder = VolumeIndexBuilder::new(IndexLimits {
+        max_records: COUNT as u32,
+        max_name_units: (COUNT * 64) as u32,
+        max_folded_bytes: (COUNT * 128) as u32,
+    });
+    for file in 1..=COUNT {
+        let name: Vec<_> = format!("base-{file:07}.txt").encode_utf16().collect();
+        builder.push(file, 5, 0, &name).unwrap();
+    }
+    let mut catalogue = LiveCatalogue::new(
+        builder.finish(),
+        INITIAL,
+        DeltaLimits {
+            max_changed_files: 10_000,
+            max_name_units: 1_000_000,
+            max_folded_bytes: 1_000_000,
+        },
+    )
+    .unwrap();
+
+    let mut cursor = INITIAL.next_usn;
+    let mut events = Vec::new();
+    for file in 1..=5_000 {
+        events.push(event(
+            file,
+            5,
+            cursor,
+            FILE_DELETE,
+            &format!("base-{file:07}.txt"),
+        ));
+        cursor += 1;
+    }
+    for file in 5_001..=7_500 {
+        events.push(event(
+            file,
+            5,
+            cursor,
+            RENAME_OLD_NAME,
+            &format!("base-{file:07}.txt"),
+        ));
+        cursor += 1;
+        events.push(event(
+            file,
+            9,
+            cursor,
+            RENAME_NEW_NAME,
+            &format!("renamed-{file:07}.txt"),
+        ));
+        cursor += 1;
+    }
+    for file in COUNT + 1..=COUNT + 2_500 {
+        events.push(event(
+            file,
+            5,
+            cursor,
+            FILE_CREATE,
+            &format!("created-{file:07}.txt"),
+        ));
+        cursor += 1;
+    }
+
+    let event_count = events.len();
+    let tail = cursor;
+    let mut events = events.into_iter();
+    let mut pages = Vec::new();
+    let mut start = INITIAL.next_usn;
+    loop {
+        let records: Vec<_> = events.by_ref().take(100).collect();
+        if records.is_empty() {
+            break;
+        }
+        let next = records.last().unwrap().record.usn + 1;
+        pages.push((start, page(next, records)));
+        start = next;
+    }
+    let page_count = pages.len();
+    let mut simulated = source(vec![info(tail); page_count + 1], pages);
+
+    let started = Instant::now();
+    assert_eq!(
+        catalogue
+            .refresh(&mut simulated, page_count, || false)
+            .unwrap(),
+        RefreshStatus::CaughtUp
+    );
+    let apply_ms = started.elapsed().as_secs_f64() * 1000.0;
+    assert_eq!(catalogue.base.len(), COUNT as usize);
+    assert_eq!(catalogue.edits.len(), 10_000);
+    assert_eq!(catalogue.checkpoint().unwrap().next_usn, tail);
+    assert!(simulated.pages.is_empty());
+    assert!(simulated.infos.is_empty());
+    assert!(ids(&catalogue, "base-0000001.txt", 1).is_empty());
+    assert!(ids(&catalogue, "base-0005001.txt", 1).is_empty());
+    assert_eq!(ids(&catalogue, "renamed-0005001.txt", 1), [5001]);
+    assert_eq!(ids(&catalogue, "created-1002500.txt", 1), [COUNT + 2500]);
+    println!(
+        "BENCH live os={} arch={} base={COUNT} changed_files=10000 events={event_count} pages={page_count} apply_ms={apply_ms:.4}",
+        std::env::consts::OS,
+        std::env::consts::ARCH,
+    );
+
+    for (label, query, expected) in [
+        ("deleted", "base-0000001.txt", vec![]),
+        ("renamed", "renamed-0007500.txt", vec![7500]),
+        ("created", "created-1002500.txt", vec![COUNT + 2500]),
+        ("unchanged", "base-1000000.txt", vec![COUNT]),
+    ] {
+        assert_eq!(ids(&catalogue, query, 1), expected);
+        drop(black_box(catalogue.search(query, 1).unwrap()));
+        let mut samples = [Duration::ZERO; SAMPLES];
+        for sample in &mut samples {
+            let started = Instant::now();
+            drop(black_box(catalogue.search(black_box(query), 1).unwrap()));
+            *sample = started.elapsed();
+        }
+        samples.sort_unstable();
+        let p95 = samples[(SAMPLES * 95).div_ceil(100) - 1].as_secs_f64() * 1000.0;
+        println!("BENCH live_query={label} p95_ms={p95:.4}");
+    }
+}

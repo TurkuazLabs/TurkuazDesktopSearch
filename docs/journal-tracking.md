@@ -31,6 +31,14 @@ The Windows adapter uses only `FSCTL_QUERY_USN_JOURNAL` and `FSCTL_READ_USN_JOUR
 
 Owner: maintainer. Data: sensitive raw local metadata, never logs or telemetry. Unit tests use synthetic journal bytes and a simulated source (create/delete/rename/move, ambiguous accumulated flags, gap/reset, ordering, cancellation, source failures, capacity and duplicate references). Windows ABI and existing synthetic performance CI remain required. An opt-in Windows test bootstraps the same tracked index against a designated disposable quiet NTFS fixture already having an active USN journal. Native runtime remains NOT RUN until authorized fixture availability. Before production, run controlled creates, deletes, renames across handles, journal rollover/recreation, volume removal, hard links and access checks. Do not change the journal on a personal/system volume.
 
+## Synthetic delta performance
+
+The release-profile benchmark creates a compact base of one million synthetic records, then applies 12,500 decoded synthetic journal events (10,000 touched identities: 5,000 deletes, 2,500 renames, 2,500 creates) in 125 pages. The apply timer excludes base construction, duplicate detection, fixture generation, journal byte decoding and kernel I/O. It checks that deleted/renamed old names are absent, new names and unchanged references are correct, and all pages are consumed without rebuilding the base. Four query timings use 21 warm samples and nearest-rank p95. This is not native disk performance or a live-watch latency measurement.
+
+```sh
+cargo +1.85.1 test --release --locked -p turkuaz-ntfs-indexer --lib live::tests::benchmark_live_delta -- --ignored --nocapture
+```
+
 ## Microsoft documentation
 
 - [FSCTL_QUERY_USN_JOURNAL](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_query_usn_journal)
