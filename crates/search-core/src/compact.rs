@@ -240,6 +240,17 @@ impl VolumeIndex {
     // @reason Avoid searching cold metadata and copying names or full paths.
     // @contract Bigram collisions cannot bypass exact verification.
     pub fn search(&self, query: &str, limit: usize) -> Vec<EntryRef<'_>> {
+        self.search_where(query, limit, |_| true)
+    }
+
+    /// Filter exact matches before counting them toward the result limit.
+    /// Intended for catalogue overlays, not filesystem authorization.
+    pub fn search_where(
+        &self,
+        query: &str,
+        limit: usize,
+        mut include: impl FnMut(&EntryRef<'_>) -> bool,
+    ) -> Vec<EntryRef<'_>> {
         if query.is_empty() || limit == 0 {
             return Vec::new();
         }
@@ -252,9 +263,12 @@ impl VolumeIndex {
             if key.grams & grams == grams && self.folded_names[start..end].contains(folded.as_str())
             {
                 // Both vectors grow together; ordinal is valid in metadata.
-                results.push(self.get(ordinal).expect("index invariant"));
-                if results.len() == limit {
-                    break;
+                let entry = self.get(ordinal).expect("index invariant");
+                if include(&entry) {
+                    results.push(entry);
+                    if results.len() == limit {
+                        break;
+                    }
                 }
             }
             start = end;

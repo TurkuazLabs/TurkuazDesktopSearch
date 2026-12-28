@@ -223,3 +223,15 @@ fn unicode_expansion_is_checked_against_folded_pool_limit() {
     ));
     assert!(builder.finish().is_empty());
 }
+
+#[test]
+fn applies_overlay_filter_before_result_limit() {
+    let mut builder = VolumeIndexBuilder::new(limits());
+    add(&mut builder, 10, "same.txt");
+    add(&mut builder, 11, "same2.txt");
+    add(&mut builder, 12, "same3.txt");
+    let index = builder.finish();
+    let results = index.search_where("same", 1, |entry| entry.file != 10);
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].file, 11);
+}

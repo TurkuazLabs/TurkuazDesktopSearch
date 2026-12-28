@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/docs/architecture.md
 Amac: Arama motoru mimarisini ve risk sinirlarini tanimlar.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.03 tasarim kaydi.
+Aciklama: P0.04 tasarim kaydi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -19,8 +19,10 @@ The original path-based API remains a correctness baseline for callers providing
 
 The native adapter can consume a fresh enumeration into the compact index, with explicit logical limits and cancellation checks between I/O pages. An error or cancellation discards the unfinished index. An EOF-complete enumeration is not a consistent filesystem snapshot or access-filtered catalogue. See [compact index](compact-index.md).
 
+P0.04 adds the same-handle, read-only USN journal query/read adapter and bounded name delta layered over the compact base. An in-memory checkpoint is captured before initial enumeration, then checked before and after journal page reads. Results are blocked until the observed tail is reached and rename pairs are resolved. Errors invalidate the live catalogue; a fresh baseline is required. See [journal tracking](journal-tracking.md).
+
 ## Planned boundaries
-- Volume identity beyond one session, safe parent/path resolution, incremental updates and snapshot versioning.
+- Volume identity beyond one session, safe parent/path resolution, full hard-link handling, incremental compaction and durable snapshot/checkpoint versioning.
 - `search-service`: explicit privilege separation, authorized access to results, journal checkpoints and safe rebuilds on gaps.
 - `desktop-ui`: one canonical Windows desktop application with cancellation and virtualized results.
 

@@ -13,6 +13,7 @@ const V2_HEADER_BYTES: usize = 60;
 const FILE_REFERENCE_OFFSET: usize = 8;
 const PARENT_REFERENCE_OFFSET: usize = 16;
 const USN_OFFSET: usize = 24;
+const REASON_OFFSET: usize = 40;
 const ATTRIBUTES_OFFSET: usize = 52;
 const NAME_LENGTH_OFFSET: usize = 56;
 const NAME_OFFSET_OFFSET: usize = 58;
@@ -81,7 +82,21 @@ pub fn decode_batch(bytes: &[u8], current_cursor: u64) -> io::Result<Batch> {
     }
 
     let mut records = Vec::new();
-    let mut remaining = &bytes[CURSOR_BYTES..];
+    decode_records(&bytes[CURSOR_BYTES..], |record, _reason| {
+        records.push(record);
+        Ok(())
+    })?;
+    Ok(Batch {
+        next_cursor,
+        records,
+    })
+}
+
+/// Common V2.0 decoder for the distinct enumeration and journal cursors.
+pub(crate) fn decode_records(
+    mut remaining: &[u8],
+    mut accept: impl FnMut(Record, u32) -> io::Result<()>,
+) -> io::Result<()> {
     while !remaining.is_empty() {
         if remaining.len() < V2_HEADER_BYTES {
             return Err(invalid_data("truncated USN record header"));
@@ -110,7 +125,7 @@ pub fn decode_batch(bytes: &[u8], current_cursor: u64) -> io::Result<Batch> {
             .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
             .collect();
 
-        records.push(Record {
+        let decoded = Record {
             file: FileReference(read_u64(record, FILE_REFERENCE_OFFSET)),
             parent: FileReference(read_u64(record, PARENT_REFERENCE_OFFSET)),
             usn: i64::from_le_bytes(
@@ -120,13 +135,11 @@ pub fn decode_batch(bytes: &[u8], current_cursor: u64) -> io::Result<Batch> {
             ),
             attributes: read_u32(record, ATTRIBUTES_OFFSET),
             name,
-        });
+        };
+        accept(decoded, read_u32(record, REASON_OFFSET))?;
         remaining = rest;
     }
-    Ok(Batch {
-        next_cursor,
-        records,
-    })
+    Ok(())
 }
 
 #[cfg(test)]

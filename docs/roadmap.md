@@ -3,7 +3,7 @@ Dosya Yolu: REPO_ROOT/docs/roadmap.md
 Amac: Gelistirme asamalarini izler.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.03 hedef listesi.
+Aciklama: P0.04 hedef listesi.
 Bagimli Oldugu Katman: Documentation
 -->
 
@@ -13,8 +13,8 @@ Bagimli Oldugu Katman: Documentation
 | --- | --- | --- |
 | P0.01 | Portable Rust baseline, tests, architecture | Candidate; Windows/Linux CI passed on P0.01 |
 | P0.02 | Native NTFS enumeration and file identity | Draft candidate; live fixture test pending |
-| P0.03 | Compact index and reproducible search benchmarks | Draft candidate; synthetic CI and runtime acceptance tracked separately |
-| P0.04 | USN Journal tracking, restart recovery and rebuild | Planned |
+| P0.03 | Compact index and reproducible search benchmarks | Candidate; Windows/Linux synthetic CI passed |
+| P0.04 | USN Journal tracking, restart recovery and rebuild | Draft candidate; in-memory catch-up, rebuild on discontinuity; native acceptance pending |
 | P0.05 | Original desktop UI and privilege boundary | Planned |
 | P0.06 | Persistent snapshots and fast startup | Planned |
 | P0.07 | Filters, Unicode and Turkish search behavior | Planned |

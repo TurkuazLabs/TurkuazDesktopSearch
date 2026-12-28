@@ -9,7 +9,7 @@
 #![cfg(windows)]
 
 use std::path::PathBuf;
-use turkuaz_ntfs_indexer::{DriveLetter, FileReference, NtfsEnumerator};
+use turkuaz_ntfs_indexer::{DeltaLimits, DriveLetter, FileReference, NtfsEnumerator, RefreshStatus};
 use turkuaz_search_core::IndexLimits;
 
 const MARKER: &str = "tds-ntfs-fixture.marker";
@@ -79,5 +79,38 @@ fn compact_index_matches_fixture_parent_and_child() {
     let children = index.search(FILE, 10);
     assert_eq!(directories.len(), 1, "fixture directory not unique");
     assert_eq!(children.len(), 1, "fixture child not unique");
+    assert_eq!(children[0].parent, directories[0].file);
+}
+
+#[test]
+#[ignore = "requires disposable NTFS fixture volume with an active USN journal"]
+fn journal_catchup_matches_fixture_parent_and_child() {
+    let drive = fixture_drive();
+    let mut live = NtfsEnumerator::open(drive)
+        .expect("open disposable NTFS fixture")
+        .into_live_index(
+            IndexLimits {
+                max_records: 1_000_000,
+                max_name_units: 32_000_000,
+                max_folded_bytes: 64_000_000,
+            },
+            DeltaLimits {
+                max_changed_files: 100_000,
+                max_name_units: 3_200_000,
+                max_folded_bytes: 6_400_000,
+            },
+            || false,
+        )
+        .expect("build tracked fixture index");
+    assert!(live.search(FILE, 10).is_err());
+    assert_eq!(
+        live.refresh(256, || false).expect("catch up fixture journal"),
+        RefreshStatus::CaughtUp
+    );
+    assert!(live.checkpoint().is_some());
+    let directories = live.search(DIRECTORY, 10).unwrap();
+    let children = live.search(FILE, 10).unwrap();
+    assert_eq!(directories.len(), 1);
+    assert_eq!(children.len(), 1);
     assert_eq!(children[0].parent, directories[0].file);
 }

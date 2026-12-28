@@ -13,6 +13,10 @@
 
 #![deny(unsafe_code)]
 
+#[cfg(any(windows, test))]
+mod journal;
+#[cfg(any(windows, test))]
+mod live;
 mod record;
 #[cfg(any(windows, test))]
 mod snapshot;
@@ -22,7 +26,11 @@ pub use record::{decode_batch, Batch, FileReference, Record};
 #[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
-pub use windows::NtfsEnumerator;
+pub use windows::{LiveNtfsIndex, NtfsEnumerator};
+#[cfg(windows)]
+pub use journal::JournalCheckpoint;
+#[cfg(windows)]
+pub use live::{DeltaLimits, LiveEntryRef, RefreshStatus};
 
 use std::io;
 

@@ -3,10 +3,12 @@
 // Amac: Windows NTFS kayitlarini salt okunur olarak getirir.
 // Modul - Rust
 // Version: 0.1.0
-// Aciklama: Sadece Win32 volume acma ve FSCTL_ENUM_USN_DATA.
+// Aciklama: Salt okunur MFT ve USN gunlugu kontrol kodlari.
 // Bagimli Oldugu Katman: Windows Kernel32
 
 use super::{decode_batch, Batch, DriveLetter};
+use crate::journal::{decode_info, decode_page, JournalCheckpoint, JournalInfo, JournalPage, JournalSource};
+use crate::live::{DeltaLimits, LiveCatalogue, LiveEntryRef, RefreshStatus};
 use std::ffi::c_void;
 use std::io;
 use std::mem::size_of;
@@ -21,6 +23,8 @@ const OPEN_EXISTING: u32 = 3;
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
 const FSCTL_ENUM_USN_DATA: u32 = 0x0009_00b3;
+const FSCTL_READ_USN_JOURNAL: u32 = 0x0009_00bb;
+const FSCTL_QUERY_USN_JOURNAL: u32 = 0x0009_00f4;
 const ERROR_HANDLE_EOF: i32 = 38;
 const BUFFER_BYTES: usize = 256 * 1024;
 
@@ -30,6 +34,17 @@ struct MftEnumData {
     start_file_reference_number: u64,
     low_usn: i64,
     high_usn: i64,
+}
+
+// READ_USN_JOURNAL_DATA_V0; no wait for new records.
+#[repr(C)]
+struct ReadJournalData {
+    start_usn: i64,
+    reason_mask: u32,
+    return_only_on_close: u32,
+    timeout: u64,
+    bytes_to_wait_for: u64,
+    journal_id: u64,
 }
 
 #[link(name = "kernel32")]
@@ -214,6 +229,73 @@ impl NtfsEnumerator {
         super::snapshot::build_index(|| self.next_batch(), limits, cancelled)
     }
 
+    /// Begin a tracked index on this exact open volume handle. Capture the
+    /// journal cursor before enumeration and keep it for catch-up afterward.
+    /// The returned object is not searchable until refresh reaches the tail.
+    pub fn into_live_index(
+        mut self,
+        index_limits: IndexLimits,
+        delta_limits: DeltaLimits,
+        mut cancelled: impl FnMut() -> bool,
+    ) -> io::Result<LiveNtfsIndex> {
+        if !matches!(self.state, State::Active(0)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "live index requires a fresh enumeration",
+            ));
+        }
+        let checkpoint = self.query()?.checkpoint();
+        let base = super::snapshot::build_index(
+            || self.next_batch(),
+            index_limits,
+            &mut cancelled,
+        )?;
+        self.query()?.validate(checkpoint)?;
+        let catalogue = LiveCatalogue::new(base, checkpoint, delta_limits)?;
+        Ok(LiveNtfsIndex { source: self, catalogue })
+    }
+
+    // Only fixed, read-only journal control codes and C-layout initialized
+    // input structs are passed by the private JournalSource implementation.
+    fn journal_control<T>(
+        &mut self,
+        code: u32,
+        input: Option<&mut T>,
+    ) -> io::Result<&[u8]> {
+        let (input_ptr, input_size) = match input {
+            Some(input) => (ptr::from_mut(input).cast::<c_void>(), size_of::<T>() as u32),
+            None => (ptr::null_mut(), 0),
+        };
+        let mut returned = 0_u32;
+        // SAFETY: live volume handle, initialized optional C-layout input,
+        // and aligned initialized output buffer. Synchronous request;
+        // pointers remain valid until it returns. The journal codes only read.
+        let result = unsafe {
+            DeviceIoControl(
+                self.handle.as_raw_handle(),
+                code,
+                input_ptr,
+                input_size,
+                self.buffer.as_mut_ptr().cast(),
+                BUFFER_BYTES as u32,
+                &mut returned,
+                ptr::null_mut(),
+            )
+        };
+        if result == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let returned = returned as usize;
+        if returned > BUFFER_BYTES {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "driver returned an invalid journal output length",
+            ));
+        }
+        // SAFETY: byte length is checked against initialized allocation.
+        Ok(unsafe { slice::from_raw_parts(self.buffer.as_ptr().cast::<u8>(), returned) })
+    }
+
     fn read_batch(&mut self, cursor: u64) -> io::Result<Option<Batch>> {
         let mut input = MftEnumData {
             start_file_reference_number: cursor,
@@ -258,10 +340,70 @@ impl NtfsEnumerator {
     }
 }
 
+impl JournalSource for NtfsEnumerator {
+    fn query(&mut self) -> io::Result<JournalInfo> {
+        decode_info(self.journal_control::<()>(FSCTL_QUERY_USN_JOURNAL, None)?)
+    }
+
+    fn read(&mut self, checkpoint: JournalCheckpoint) -> io::Result<JournalPage> {
+        let mut input = ReadJournalData {
+            start_usn: checkpoint.next_usn,
+            reason_mask: u32::MAX,
+            return_only_on_close: 0,
+            timeout: 0,
+            bytes_to_wait_for: 0,
+            journal_id: checkpoint.journal_id,
+        };
+        decode_page(
+            self.journal_control(FSCTL_READ_USN_JOURNAL, Some(&mut input))?,
+            checkpoint.next_usn,
+        )
+    }
+}
+
+/// An internal raw name catalogue attached to one open NTFS volume.
+/// No background thread, persistence, automatic elevation or authorization.
+pub struct LiveNtfsIndex {
+    source: NtfsEnumerator,
+    catalogue: LiveCatalogue,
+}
+
+impl LiveNtfsIndex {
+    /// Poll at most max_pages journal pages. Do not busy-loop at the tail.
+    /// Any I/O, gap, malformed data or delta-limit error requires rebuilding.
+    pub fn refresh(
+        &mut self,
+        max_pages: usize,
+        cancelled: impl FnMut() -> bool,
+    ) -> io::Result<RefreshStatus> {
+        self.catalogue.refresh(&mut self.source, max_pages, cancelled)
+    }
+
+    /// Search only after a successful catch-up, as of the last known cursor.
+    pub fn search(&self, query: &str, limit: usize) -> io::Result<Vec<LiveEntryRef<'_>>> {
+        self.catalogue.search(query, limit)
+    }
+
+    pub fn checkpoint(&self) -> Option<JournalCheckpoint> {
+        self.catalogue.checkpoint()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::mem::offset_of;
+
+    #[test]
+    fn read_journal_data_v0_has_expected_abi() {
+        assert_eq!(size_of::<ReadJournalData>(), 40);
+        assert_eq!(offset_of!(ReadJournalData, start_usn), 0);
+        assert_eq!(offset_of!(ReadJournalData, reason_mask), 8);
+        assert_eq!(offset_of!(ReadJournalData, return_only_on_close), 12);
+        assert_eq!(offset_of!(ReadJournalData, timeout), 16);
+        assert_eq!(offset_of!(ReadJournalData, bytes_to_wait_for), 24);
+        assert_eq!(offset_of!(ReadJournalData, journal_id), 32);
+    }
 
     #[test]
     fn mft_enum_data_v0_has_expected_abi() {

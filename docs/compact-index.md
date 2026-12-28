@@ -23,7 +23,7 @@ The application goal remains one offline Windows desktop search UI. This is an i
 
 `NtfsEnumerator::build_index` consumes a fresh (cursor zero) read-only enumeration, using the portable builder. It checks cancellation before and after every synchronous page and publishes the index only on successful EOF. Any source, allocation/limit or cancellation failure returns an error without a partial index. The OS request itself is not cancellable through this API. The integration is tested with synthetic page input, not actual volumes in CI.
 
-The index is scoped to one opened volume session, not a globally durable file identity. It contains no checkpoint, pathname reconstruction, hard-link resolution, authorization, or USN-consistent filesystem snapshot. Record USNs are not retained in the compact index; journal recovery is a separate next-stage design. Do not expose records across privilege boundaries before ACL enforcement. No disk writes, telemetry or persistent index.
+The index is scoped to one opened volume session, not a globally durable file identity. It contains no pathname reconstruction, hard-link resolution, authorization, or USN-consistent filesystem snapshot. Record USNs are not retained in the compact base; P0.04 adds a separate same-handle in-memory journal checkpoint and bounded live delta. See [journal tracking](journal-tracking.md). Do not expose records across privilege boundaries before ACL enforcement. No disk writes, telemetry or persistent index.
 
 ## Reproducible benchmark
 
