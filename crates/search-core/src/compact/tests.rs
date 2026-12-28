@@ -89,8 +89,8 @@ fn matches_reference_scan_for_mixed_unicode_and_short_queries() {
     }
     let index = builder.finish();
     for query in [
-        "a", "A", "α", "Σ", "ος", "Ο", "i", "İ", "ç", "çöz", "🧩", ".txt", "zz",
-        "alpha", "xyz", "", "_",
+        "a", "A", "α", "Σ", "ος", "Ο", "i", "İ", "ç", "çöz", "🧩", ".txt", "zz", "alpha", "xyz",
+        "", "_",
     ] {
         for limit in [0, 1, 3, 100] {
             let expected: Vec<_> = names

@@ -22,11 +22,17 @@ pub(crate) fn build_index(
     let mut builder = VolumeIndexBuilder::new(limits);
     loop {
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "index cancelled"));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "index cancelled",
+            ));
         }
         let page = next_batch()?;
         if cancelled() {
-            return Err(io::Error::new(io::ErrorKind::Interrupted, "index cancelled"));
+            return Err(io::Error::new(
+                io::ErrorKind::Interrupted,
+                "index cancelled",
+            ));
         }
         let Some(page) = page else {
             return Ok(builder.finish());
@@ -92,7 +98,10 @@ mod tests {
                 if calls == 1 {
                     Ok(Some(page()))
                 } else {
-                    Err(io::Error::new(io::ErrorKind::InvalidData, "synthetic error"))
+                    Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "synthetic error",
+                    ))
                 }
             },
             limits(10),
