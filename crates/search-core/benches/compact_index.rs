@@ -127,15 +127,16 @@ fn main() {
         heap_allocated_bytes(&heap)
     );
 
-    for (label, query) in [
-        ("common", "invoice"),
-        ("late_hit", "unique-last-entry"),
-        ("missing", "never-present"),
-        ("short_missing", "q"),
-        ("unicode", "çözüm"),
+    for (label, query, expected_count) in [
+        ("common", "invoice", RESULT_LIMIT),
+        ("late_hit", "unique-last-entry", 1),
+        ("missing", "never-present", 0),
+        ("short_missing", "w", 0),
+        ("unicode", "çözüm", RESULT_LIMIT),
     ] {
         let expected = heap_search(&heap, query);
         let actual = compact.search(query, RESULT_LIMIT);
+        assert_eq!(expected.len(), expected_count, "fixture count mismatch");
         assert_eq!(actual.len(), expected.len());
         for (actual, expected) in actual.iter().zip(&expected) {
             assert_eq!(actual.ordinal, expected.ordinal);
