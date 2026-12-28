@@ -22,6 +22,8 @@ mod path;
 mod record;
 #[cfg(any(windows, test))]
 mod snapshot;
+#[cfg(any(windows, test))]
+mod verification;
 pub use record::{decode_batch, Batch, FileReference, Record};
 
 #[cfg(windows)]
@@ -33,6 +35,8 @@ pub use journal::JournalCheckpoint;
 pub use live::{DeltaLimits, LiveEntryRef, RefreshStatus};
 #[cfg(windows)]
 pub use path::{CandidateComponent, CandidateError, CandidatePath, PathLimits};
+#[cfg(windows)]
+pub use verification::VerificationError;
 #[cfg(windows)]
 pub use windows::{LiveNtfsIndex, NtfsEnumerator};
 

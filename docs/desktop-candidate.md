@@ -58,8 +58,7 @@ No private standard document or runtime network lookup is required.
 
 - The GUI accepts only a drive-letter path on a fixed local drive. The raw
   MFT/USN adapter is not a dependency of the desktop executable. P0.05c
-  adds internal [raw candidate path resolution](ntfs-path-candidates.md), not
-  native root binding or user authorization.
+  adds internal [raw candidate path resolution](ntfs-path-candidates.md), and P0.05d adds [native root/current-process checks](ntfs-native-verification.md), not cross-user authorization or NTFS UI publication.
 - No elevation is requested. Failure to establish a non-elevated process
   token blocks startup.
 - Traversal is explicit, read-only, rejects reparse points, skips

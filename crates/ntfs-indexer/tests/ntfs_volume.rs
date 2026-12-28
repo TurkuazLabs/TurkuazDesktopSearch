@@ -10,7 +10,7 @@
 
 use std::path::PathBuf;
 use turkuaz_ntfs_indexer::{
-    DeltaLimits, DriveLetter, FileReference, NtfsEnumerator, RefreshStatus,
+    DeltaLimits, DriveLetter, FileReference, NtfsEnumerator, PathLimits, RefreshStatus,
 };
 use turkuaz_search_core::IndexLimits;
 
@@ -116,4 +116,11 @@ fn journal_catchup_matches_fixture_parent_and_child() {
     assert_eq!(directories.len(), 1);
     assert_eq!(children.len(), 1);
     assert_eq!(children[0].parent, directories[0].file);
+    let child = FileReference(children[0].file);
+    let verified_root = live.bind_root().expect("bind original raw volume root");
+    let candidate = live.resolve_bound_candidate(child, PathLimits::default()).expect("resolve fixture path on bound root");
+    assert_eq!(candidate.root(), verified_root);
+    assert_eq!(candidate.relative_utf16().unwrap(), format!("{DIRECTORY}\\{FILE}").encode_utf16().collect::<Vec<_>>());
+    // This fixture may run elevated to enumerate MFT. It does not authorize
+    // user-visible results or pretend to verify a different user's token.
 }

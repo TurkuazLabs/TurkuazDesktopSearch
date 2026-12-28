@@ -6,16 +6,20 @@
 // Aciklama: Salt okunur MFT ve USN gunlugu kontrol kodlari.
 // Bagimli Oldugu Katman: Windows Kernel32
 
+mod access;
+
 use super::{decode_batch, Batch, DriveLetter, FileReference};
 use crate::journal::{
     decode_info, decode_page, JournalCheckpoint, JournalInfo, JournalPage, JournalSource,
 };
 use crate::live::{DeltaLimits, LiveCatalogue, LiveEntryRef, RefreshStatus};
 use crate::path::{CandidateError, CandidatePath, PathLimits};
+use crate::verification::VerificationError;
 use std::ffi::c_void;
 use std::io;
 use std::mem::size_of;
 use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle, RawHandle};
+use std::sync::atomic::AtomicBool;
 use std::{ptr, slice};
 use turkuaz_search_core::{IndexLimits, VolumeIndex};
 
@@ -255,6 +259,7 @@ impl NtfsEnumerator {
         Ok(LiveNtfsIndex {
             source: self,
             catalogue,
+            bound_root: None,
         })
     }
 
@@ -361,10 +366,11 @@ impl JournalSource for NtfsEnumerator {
 }
 
 /// An internal raw name catalogue attached to one open NTFS volume.
-/// No background thread, persistence, automatic elevation or authorization.
+/// No background thread, persistence, automatic elevation or privilege broker.
 pub struct LiveNtfsIndex {
     source: NtfsEnumerator,
     catalogue: LiveCatalogue,
+    bound_root: Option<access::RootBinding>,
 }
 
 impl LiveNtfsIndex {
@@ -395,6 +401,46 @@ impl LiveNtfsIndex {
         limits: PathLimits,
     ) -> Result<CandidatePath<'_>, CandidateError> {
         self.catalogue.resolve_candidate(root, file, limits)
+    }
+
+    /// Bind a root to the original open volume using a GUID and a root
+    /// reopened by full reference on that handle. Failure clears the binding.
+    /// No privilege change; the probe is not an authorization decision.
+    pub fn bind_root(&mut self) -> Result<FileReference, VerificationError> {
+        self.bound_root = None;
+        let binding = access::bind_root(self.source.drive, &self.source.handle)?;
+        let reference = binding.reference();
+        self.bound_root = Some(binding);
+        Ok(reference)
+    }
+
+    /// Resolve a raw candidate using only the independently bound root.
+    /// This still does NOT authorize publication.
+    pub fn resolve_bound_candidate(
+        &self,
+        file: FileReference,
+        limits: PathLimits,
+    ) -> Result<CandidatePath<'_>, VerificationError> {
+        let binding = self.bound_root.as_ref().ok_or(VerificationError::UnboundRoot)?;
+        Ok(self.catalogue.resolve_candidate(binding.reference(), file, limits)?)
+    }
+
+    /// Check a bounded candidate using the *current non-elevated process*
+    /// token and handle-relative read access. Refuses any impersonation and
+    /// elevated/high-integrity tokens. This is not a check for another user,
+    /// a broker API, or a lasting access grant. Do not publish raw metadata.
+    /// No content is read and no files are written; cancellation occurs
+    /// between native opens/metadata checks, not during blocked kernel calls.
+    pub fn verify_current_user_candidate(
+        &self,
+        file: FileReference,
+        limits: PathLimits,
+        cancel: &AtomicBool,
+    ) -> Result<(), VerificationError> {
+        access::require_normal_user()?;
+        let binding = self.bound_root.as_ref().ok_or(VerificationError::UnboundRoot)?;
+        let candidate = self.catalogue.resolve_candidate(binding.reference(), file, limits)?;
+        access::verify_current_user(binding, &candidate, cancel)
     }
 
     /// Estimated additional retained lookup storage, excluding allocator overhead.

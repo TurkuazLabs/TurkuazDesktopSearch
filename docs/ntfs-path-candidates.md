@@ -26,8 +26,9 @@ untrusted volume-relative candidate only in the caught-up state.
 exact opened volume session, not an assumed record number. The resolver
 requires an observed self-parent directory root that is not marked reparse;
 if the root record is absent or its actual native representation differs,
-the candidate is rejected. The native root acquisition/binding is not
-implemented here. Root itself is not a filename result.
+the candidate is rejected. P0.05d implements a separate native binding probe and bound-candidate method;
+actual raw-volume fixture acceptance is still pending. Root itself is not a
+filename result. See [native verification](ntfs-native-verification.md).
 
 The candidate has exact UTF-16 names, full identities and observed attributes
 of each component, in root-to-leaf order. The optional serialization has
@@ -66,11 +67,10 @@ input and known changes. Native authorization is a separate security gate.
 
 The existing desktop executable still does not depend on the raw NTFS crate.
 No elevated service, broker, new process privilege or permission change is
-introduced. A future adapter must obtain a trusted root/volume binding on the
-same handle/session and independently verify current identities, link counts,
-reparse state and access for each component under the requesting user's token,
-using handle-relative access or an equivalently verified race-resistant
-protocol. Authorize before publication/result limiting and never return
+introduced. P0.05d adds a same-session root binding probe and current-process handle-based
+checks. A future publication adapter still must authenticate the requester and
+verify current access in that requester's security context, not an elevated
+collector's token. Authorize before publication/result limiting and never return
 denied names, paths, counts or diagnostic details to an unprivileged client.
 Real Windows ACL and hard-link tests remain required. Never treat lexically
 safe metadata, a successful candidate resolution or the existing folder UI
@@ -92,7 +92,7 @@ It builds a million synthetic records (one root, 1,000 directories and
 21 batches of 200 two-component candidate resolutions plus UTF-16
 serialization. It excludes filesystem I/O, ACL, actual NTFS/USN records and
 UI rendering. The exact candidate CI logs provide the measurements.
-Real NTFS root identity, actual journal semantics, case-sensitive aliases,
+Actual raw-volume root binding, actual journal semantics, case-sensitive aliases,
 hard-link visibility, race/adversarial ACL checks and end-to-end authorized
 GUI results are NOT RUN / not implemented as applicable.
 

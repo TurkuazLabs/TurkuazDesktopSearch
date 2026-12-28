@@ -181,7 +181,7 @@ fn reserved_device(name: &[u16]) -> bool {
             && matches!(stem[3], 0x30..=0x39 | 0x00b9 | 0x00b2 | 0x00b3))
 }
 
-fn valid_component(name: &[u16]) -> bool {
+pub(crate) fn valid_component(name: &[u16]) -> bool {
     if name.is_empty()
         || name.len() > MAX_COMPONENT_UNITS
         || matches!(name.last().copied(), Some(0x20 | 0x2e))
