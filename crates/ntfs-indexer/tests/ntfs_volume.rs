@@ -9,7 +9,9 @@
 #![cfg(windows)]
 
 use std::path::PathBuf;
-use turkuaz_ntfs_indexer::{DeltaLimits, DriveLetter, FileReference, NtfsEnumerator, RefreshStatus};
+use turkuaz_ntfs_indexer::{
+    DeltaLimits, DriveLetter, FileReference, NtfsEnumerator, RefreshStatus,
+};
 use turkuaz_search_core::IndexLimits;
 
 const MARKER: &str = "tds-ntfs-fixture.marker";
@@ -104,7 +106,8 @@ fn journal_catchup_matches_fixture_parent_and_child() {
         .expect("build tracked fixture index");
     assert!(live.search(FILE, 10).is_err());
     assert_eq!(
-        live.refresh(256, || false).expect("catch up fixture journal"),
+        live.refresh(256, || false)
+            .expect("catch up fixture journal"),
         RefreshStatus::CaughtUp
     );
     assert!(live.checkpoint().is_some());

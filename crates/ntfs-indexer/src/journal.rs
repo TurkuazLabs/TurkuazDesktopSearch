@@ -63,11 +63,19 @@ impl JournalInfo {
 }
 
 fn u64_at(bytes: &[u8], offset: usize) -> u64 {
-    u64::from_le_bytes(bytes[offset..offset + 8].try_into().expect("validated field"))
+    u64::from_le_bytes(
+        bytes[offset..offset + 8]
+            .try_into()
+            .expect("validated field"),
+    )
 }
 
 fn i64_at(bytes: &[u8], offset: usize) -> i64 {
-    i64::from_le_bytes(bytes[offset..offset + 8].try_into().expect("validated field"))
+    i64::from_le_bytes(
+        bytes[offset..offset + 8]
+            .try_into()
+            .expect("validated field"),
+    )
 }
 
 pub(crate) fn decode_info(bytes: &[u8]) -> io::Result<JournalInfo> {

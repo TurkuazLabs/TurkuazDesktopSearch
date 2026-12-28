@@ -44,11 +44,27 @@ fn page(next: i64, records: &[Vec<u8>]) -> Vec<u8> {
 #[test]
 fn checks_journal_identity_and_available_range() {
     let info = decode_info(&info_bytes()).unwrap();
-    assert_eq!(info.checkpoint(), JournalCheckpoint { journal_id: 7, next_usn: 100 });
+    assert_eq!(
+        info.checkpoint(),
+        JournalCheckpoint {
+            journal_id: 7,
+            next_usn: 100
+        }
+    );
     for (id, next) in [(8, 100), (7, 19), (7, 101), (7, -1)] {
-        assert!(info.validate(JournalCheckpoint { journal_id: id, next_usn: next }).is_err());
+        assert!(info
+            .validate(JournalCheckpoint {
+                journal_id: id,
+                next_usn: next
+            })
+            .is_err());
     }
-    assert!(info.validate(JournalCheckpoint { journal_id: 7, next_usn: 20 }).is_ok());
+    assert!(info
+        .validate(JournalCheckpoint {
+            journal_id: 7,
+            next_usn: 20
+        })
+        .is_ok());
 }
 
 #[test]
@@ -65,7 +81,10 @@ fn rejects_truncated_and_inconsistent_journal_information() {
 
 #[test]
 fn preserves_reason_full_identity_and_raw_name() {
-    let data = page(200, &[record(100, FILE_CREATE), record(170, RENAME_NEW_NAME)]);
+    let data = page(
+        200,
+        &[record(100, FILE_CREATE), record(170, RENAME_NEW_NAME)],
+    );
     let decoded = decode_page(&data, 100).unwrap();
     assert_eq!(decoded.next_usn, 200);
     assert_eq!(decoded.records.len(), 2);
@@ -96,7 +115,10 @@ fn rejects_bad_order_cursor_reason_and_record_length() {
     assert!(decode_page(&page(200, &[record(200, FILE_CREATE)]), 100).is_err());
     assert!(decode_page(&page(200, &[record(100, 0)]), 100).is_err());
     for second in [140, 150] {
-        let data = page(200, &[record(150, FILE_CREATE), record(second, FILE_DELETE)]);
+        let data = page(
+            200,
+            &[record(150, FILE_CREATE), record(second, FILE_DELETE)],
+        );
         assert!(decode_page(&data, 100).is_err());
     }
     let data = page(200, &[record(100, FILE_CREATE)]);

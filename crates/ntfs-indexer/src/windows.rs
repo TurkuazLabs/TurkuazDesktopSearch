@@ -7,7 +7,9 @@
 // Bagimli Oldugu Katman: Windows Kernel32
 
 use super::{decode_batch, Batch, DriveLetter};
-use crate::journal::{decode_info, decode_page, JournalCheckpoint, JournalInfo, JournalPage, JournalSource};
+use crate::journal::{
+    decode_info, decode_page, JournalCheckpoint, JournalInfo, JournalPage, JournalSource,
+};
 use crate::live::{DeltaLimits, LiveCatalogue, LiveEntryRef, RefreshStatus};
 use std::ffi::c_void;
 use std::io;
@@ -245,23 +247,19 @@ impl NtfsEnumerator {
             ));
         }
         let checkpoint = self.query()?.checkpoint();
-        let base = super::snapshot::build_index(
-            || self.next_batch(),
-            index_limits,
-            &mut cancelled,
-        )?;
+        let base =
+            super::snapshot::build_index(|| self.next_batch(), index_limits, &mut cancelled)?;
         self.query()?.validate(checkpoint)?;
         let catalogue = LiveCatalogue::new(base, checkpoint, delta_limits)?;
-        Ok(LiveNtfsIndex { source: self, catalogue })
+        Ok(LiveNtfsIndex {
+            source: self,
+            catalogue,
+        })
     }
 
     // Only fixed, read-only journal control codes and C-layout initialized
     // input structs are passed by the private JournalSource implementation.
-    fn journal_control<T>(
-        &mut self,
-        code: u32,
-        input: Option<&mut T>,
-    ) -> io::Result<&[u8]> {
+    fn journal_control<T>(&mut self, code: u32, input: Option<&mut T>) -> io::Result<&[u8]> {
         let (input_ptr, input_size) = match input {
             Some(input) => (ptr::from_mut(input).cast::<c_void>(), size_of::<T>() as u32),
             None => (ptr::null_mut(), 0),
@@ -376,7 +374,8 @@ impl LiveNtfsIndex {
         max_pages: usize,
         cancelled: impl FnMut() -> bool,
     ) -> io::Result<RefreshStatus> {
-        self.catalogue.refresh(&mut self.source, max_pages, cancelled)
+        self.catalogue
+            .refresh(&mut self.source, max_pages, cancelled)
     }
 
     /// Search only after a successful catch-up, as of the last known cursor.

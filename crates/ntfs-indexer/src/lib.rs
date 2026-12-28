@@ -26,11 +26,11 @@ pub use record::{decode_batch, Batch, FileReference, Record};
 #[allow(unsafe_code)]
 mod windows;
 #[cfg(windows)]
-pub use windows::{LiveNtfsIndex, NtfsEnumerator};
-#[cfg(windows)]
 pub use journal::JournalCheckpoint;
 #[cfg(windows)]
 pub use live::{DeltaLimits, LiveEntryRef, RefreshStatus};
+#[cfg(windows)]
+pub use windows::{LiveNtfsIndex, NtfsEnumerator};
 
 use std::io;
 

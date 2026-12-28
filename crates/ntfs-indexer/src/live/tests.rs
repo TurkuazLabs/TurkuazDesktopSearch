@@ -18,7 +18,12 @@ const INITIAL: JournalCheckpoint = JournalCheckpoint {
 };
 
 fn info(next: i64) -> JournalInfo {
-    JournalInfo { id: 7, first: 10, next, lowest_valid: 10 }
+    JournalInfo {
+        id: 7,
+        first: 10,
+        next,
+        lowest_valid: 10,
+    }
 }
 
 fn delta_limits() -> DeltaLimits {
@@ -36,7 +41,9 @@ fn baseline(duplicate: bool) -> VolumeIndex {
         max_folded_bytes: 100,
     });
     for (file, name) in [(11, "old.txt"), (12, "keep.txt"), (13, "delete.txt")] {
-        builder.push(file, 5, 0, &name.encode_utf16().collect::<Vec<_>>()).unwrap();
+        builder
+            .push(file, 5, 0, &name.encode_utf16().collect::<Vec<_>>())
+            .unwrap();
     }
     if duplicate {
         builder.push(11, 6, 0, &[65]).unwrap();
@@ -86,12 +93,20 @@ impl JournalSource for Source {
 fn source(infos: Vec<JournalInfo>, pages: Vec<(i64, JournalPage)>) -> Source {
     Source {
         infos: infos.into(),
-        pages: pages.into_iter().map(|(start, page)| (start, Ok(page))).collect(),
+        pages: pages
+            .into_iter()
+            .map(|(start, page)| (start, Ok(page)))
+            .collect(),
     }
 }
 
 fn ids(catalogue: &LiveCatalogue, query: &str, limit: usize) -> Vec<u64> {
-    catalogue.search(query, limit).unwrap().iter().map(|entry| entry.file).collect()
+    catalogue
+        .search(query, limit)
+        .unwrap()
+        .iter()
+        .map(|entry| entry.file)
+        .collect()
 }
 
 #[test]
@@ -101,17 +116,32 @@ fn creates_deletes_renames_and_moves_without_rebuilding_base() {
     assert!(catalogue.checkpoint().is_none());
     let mut changes = source(
         vec![info(200), info(200)],
-        vec![(100, page(200, vec![
-            event(11, 5, 101, RENAME_OLD_NAME, "old.txt"),
-            event(11, 9, 120, RENAME_OLD_NAME | RENAME_NEW_NAME, "renamed.txt"),
-            event(11, 9, 130, RENAME_OLD_NAME | RENAME_NEW_NAME | CLOSE, "renamed.txt"),
-            event(13, 5, 140, FILE_DELETE, "delete.txt"),
-            event(14, 5, 150, FILE_CREATE, "ÇÖZÜM.txt"),
-            event(14, 5, 160, FILE_CREATE | CLOSE, "ÇÖZÜM.txt"),
-            event(12, 5, 170, 1, "keep.txt"),
-        ]))],
+        vec![(
+            100,
+            page(
+                200,
+                vec![
+                    event(11, 5, 101, RENAME_OLD_NAME, "old.txt"),
+                    event(11, 9, 120, RENAME_OLD_NAME | RENAME_NEW_NAME, "renamed.txt"),
+                    event(
+                        11,
+                        9,
+                        130,
+                        RENAME_OLD_NAME | RENAME_NEW_NAME | CLOSE,
+                        "renamed.txt",
+                    ),
+                    event(13, 5, 140, FILE_DELETE, "delete.txt"),
+                    event(14, 5, 150, FILE_CREATE, "ÇÖZÜM.txt"),
+                    event(14, 5, 160, FILE_CREATE | CLOSE, "ÇÖZÜM.txt"),
+                    event(12, 5, 170, 1, "keep.txt"),
+                ],
+            ),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut changes, 2, || false).unwrap(), RefreshStatus::CaughtUp);
+    assert_eq!(
+        catalogue.refresh(&mut changes, 2, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert_eq!(catalogue.checkpoint().unwrap().next_usn, 200);
     assert!(ids(&catalogue, "old", 10).is_empty());
     assert!(ids(&catalogue, "delete", 10).is_empty());
@@ -131,16 +161,28 @@ fn incomplete_rename_at_tail_hides_results_until_new_name() {
     let mut catalogue = catalogue();
     let mut first = source(
         vec![info(150), info(150)],
-        vec![(100, page(150, vec![event(11, 5, 110, RENAME_OLD_NAME, "old.txt")]))],
+        vec![(
+            100,
+            page(150, vec![event(11, 5, 110, RENAME_OLD_NAME, "old.txt")]),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut first, 1, || false).unwrap(), RefreshStatus::AwaitingRename);
+    assert_eq!(
+        catalogue.refresh(&mut first, 1, || false).unwrap(),
+        RefreshStatus::AwaitingRename
+    );
     assert!(catalogue.search("old", 1).is_err());
     assert!(catalogue.checkpoint().is_none());
     let mut second = source(
         vec![info(200), info(200)],
-        vec![(150, page(200, vec![event(11, 8, 151, RENAME_NEW_NAME, "new.txt")]))],
+        vec![(
+            150,
+            page(200, vec![event(11, 8, 151, RENAME_NEW_NAME, "new.txt")]),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut second, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+    assert_eq!(
+        catalogue.refresh(&mut second, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert!(ids(&catalogue, "old", 1).is_empty());
     assert_eq!(ids(&catalogue, "new", 1), [11]);
 }
@@ -150,12 +192,21 @@ fn page_budget_stops_publication_and_resumes_from_last_cursor() {
     let mut catalogue = catalogue();
     let mut first = source(
         vec![info(300), info(300)],
-        vec![(100, page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]))],
+        vec![(
+            100,
+            page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut first, 1, || false).unwrap(), RefreshStatus::MorePending);
+    assert_eq!(
+        catalogue.refresh(&mut first, 1, || false).unwrap(),
+        RefreshStatus::MorePending
+    );
     assert!(catalogue.search("delete", 1).is_err());
     let mut second = source(vec![info(300), info(300)], vec![(200, page(300, vec![]))]);
-    assert_eq!(catalogue.refresh(&mut second, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+    assert_eq!(
+        catalogue.refresh(&mut second, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert!(ids(&catalogue, "delete", 1).is_empty());
 }
 
@@ -163,13 +214,22 @@ fn page_budget_stops_publication_and_resumes_from_last_cursor() {
 fn journal_reset_or_truncation_invalidates_previously_ready_results() {
     for latest in [
         JournalInfo { id: 8, ..info(200) },
-        JournalInfo { first: 101, ..info(200) },
-        JournalInfo { lowest_valid: 101, ..info(200) },
+        JournalInfo {
+            first: 101,
+            ..info(200)
+        },
+        JournalInfo {
+            lowest_valid: 101,
+            ..info(200)
+        },
         info(99),
     ] {
         let mut catalogue = catalogue();
         let mut initial = source(vec![info(100)], vec![]);
-        assert_eq!(catalogue.refresh(&mut initial, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+        assert_eq!(
+            catalogue.refresh(&mut initial, 1, || false).unwrap(),
+            RefreshStatus::CaughtUp
+        );
         let mut reset = source(vec![latest], vec![]);
         assert!(catalogue.refresh(&mut reset, 1, || false).is_err());
         assert!(catalogue.search("keep", 1).is_err());
@@ -182,7 +242,13 @@ fn journal_reset_or_truncation_invalidates_previously_ready_results() {
 #[test]
 fn trim_during_read_and_invalid_next_cursor_fail_closed() {
     for (after, cursor) in [
-        (JournalInfo { first: 101, ..info(200) }, 200),
+        (
+            JournalInfo {
+                first: 101,
+                ..info(200)
+            },
+            200,
+        ),
         (info(199), 200),
         (info(200), 100),
     ] {
@@ -199,9 +265,16 @@ fn source_error_never_publishes_a_partial_delta() {
     let mut changes = Source {
         infos: vec![info(300), info(300)].into(),
         pages: vec![
-            (100, Ok(page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]))),
+            (
+                100,
+                Ok(page(
+                    200,
+                    vec![event(13, 5, 110, FILE_DELETE, "delete.txt")],
+                )),
+            ),
             (200, Err(io::Error::other("synthetic source error"))),
-        ].into(),
+        ]
+        .into(),
     };
     assert!(catalogue.refresh(&mut changes, 2, || false).is_err());
     assert!(catalogue.search("old", 10).is_err());
@@ -213,19 +286,33 @@ fn cancellation_after_read_replays_uncommitted_page() {
     let mut catalogue = catalogue();
     let mut first = source(
         vec![info(200)],
-        vec![(100, page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]))],
+        vec![(
+            100,
+            page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]),
+        )],
     );
     let mut checks = 0;
-    assert_eq!(catalogue.refresh(&mut first, 1, || {
-        checks += 1;
-        checks == 3
-    }).unwrap(), RefreshStatus::Cancelled);
+    assert_eq!(
+        catalogue
+            .refresh(&mut first, 1, || {
+                checks += 1;
+                checks == 3
+            })
+            .unwrap(),
+        RefreshStatus::Cancelled
+    );
     assert!(catalogue.search("delete", 1).is_err());
     let mut second = source(
         vec![info(200), info(200)],
-        vec![(100, page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]))],
+        vec![(
+            100,
+            page(200, vec![event(13, 5, 110, FILE_DELETE, "delete.txt")]),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut second, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+    assert_eq!(
+        catalogue.refresh(&mut second, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert!(ids(&catalogue, "delete", 1).is_empty());
 }
 
@@ -246,17 +333,32 @@ fn refuses_ambiguous_rename_and_hardlink_changes() {
 #[test]
 fn enforces_delta_count_and_name_pool_limits() {
     for limits in [
-        DeltaLimits { max_changed_files: 1, ..delta_limits() },
-        DeltaLimits { max_name_units: 1, ..delta_limits() },
-        DeltaLimits { max_folded_bytes: 1, ..delta_limits() },
+        DeltaLimits {
+            max_changed_files: 1,
+            ..delta_limits()
+        },
+        DeltaLimits {
+            max_name_units: 1,
+            ..delta_limits()
+        },
+        DeltaLimits {
+            max_folded_bytes: 1,
+            ..delta_limits()
+        },
     ] {
         let mut catalogue = LiveCatalogue::new(baseline(false), INITIAL, limits).unwrap();
         let mut changes = source(
             vec![info(200), info(200)],
-            vec![(100, page(200, vec![
-                event(11, 5, 110, FILE_DELETE, "old.txt"),
-                event(14, 5, 120, FILE_CREATE, "long.txt"),
-            ]))],
+            vec![(
+                100,
+                page(
+                    200,
+                    vec![
+                        event(11, 5, 110, FILE_DELETE, "old.txt"),
+                        event(14, 5, 120, FILE_CREATE, "long.txt"),
+                    ],
+                ),
+            )],
         );
         assert!(catalogue.refresh(&mut changes, 1, || false).is_err());
         assert!(catalogue.search("keep", 1).is_err());
@@ -286,11 +388,23 @@ fn refuses_resurrection_and_conflicting_create() {
 fn distinct_reference_sequence_bits_are_not_conflated() {
     let mut catalogue = catalogue();
     let reused = 0x0001_0000_0000_000b;
-    let mut changes = source(vec![info(200), info(200)], vec![(100, page(200, vec![
-        event(11, 5, 110, FILE_DELETE, "old.txt"),
-        event(reused, 5, 120, FILE_CREATE, "new.txt"),
-    ]))]);
-    assert_eq!(catalogue.refresh(&mut changes, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+    let mut changes = source(
+        vec![info(200), info(200)],
+        vec![(
+            100,
+            page(
+                200,
+                vec![
+                    event(11, 5, 110, FILE_DELETE, "old.txt"),
+                    event(reused, 5, 120, FILE_CREATE, "new.txt"),
+                ],
+            ),
+        )],
+    );
+    assert_eq!(
+        catalogue.refresh(&mut changes, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert!(ids(&catalogue, "old", 1).is_empty());
     assert_eq!(ids(&catalogue, "new", 1), [reused]);
 }

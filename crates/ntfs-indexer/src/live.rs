@@ -94,11 +94,15 @@ impl LiveCatalogue {
         // The delta has one entry per full NTFS reference. Refuse a
         // baseline with observed aliases instead of conflating them.
         let mut references = HashSet::new();
-        references.try_reserve(base.len()).map_err(io::Error::other)?;
+        references
+            .try_reserve(base.len())
+            .map_err(io::Error::other)?;
         for ordinal in 0..base.len() {
             let entry = base.get(ordinal).expect("valid ordinal");
             if !references.insert(entry.file) {
-                return Err(rebuild("duplicate baseline identity; live index unsupported"));
+                return Err(rebuild(
+                    "duplicate baseline identity; live index unsupported",
+                ));
             }
         }
         Ok(Self {
@@ -307,7 +311,9 @@ impl LiveCatalogue {
 
     fn upsert(&mut self, record: Record) -> io::Result<()> {
         if matches!(self.edits.get(&record.file.0), Some(Change::Removed)) {
-            return Err(rebuild("deleted file identity reappeared; rebuild required"));
+            return Err(rebuild(
+                "deleted file identity reappeared; rebuild required",
+            ));
         }
         let folded = String::from_utf16_lossy(&record.name).to_lowercase();
         self.put(
