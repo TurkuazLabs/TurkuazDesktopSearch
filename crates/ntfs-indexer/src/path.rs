@@ -31,7 +31,9 @@ impl ReferenceLookup {
     // @contract Full reference bits are preserved; duplicate identities reject the base.
     pub(crate) fn build(base: &VolumeIndex) -> io::Result<Self> {
         let mut entries = Vec::new();
-        entries.try_reserve_exact(base.len()).map_err(io::Error::other)?;
+        entries
+            .try_reserve_exact(base.len())
+            .map_err(io::Error::other)?;
         for ordinal in 0..base.len() {
             let entry = base.get(ordinal).expect("valid base ordinal");
             let index = u32::try_from(ordinal)
@@ -69,7 +71,10 @@ pub struct PathLimits {
 
 impl Default for PathLimits {
     fn default() -> Self {
-        Self { max_depth: 128, max_relative_units: MAX_RELATIVE_UNITS }
+        Self {
+            max_depth: 128,
+            max_relative_units: MAX_RELATIVE_UNITS,
+        }
     }
 }
 
@@ -160,11 +165,16 @@ fn ascii_eq(units: &[u16], ascii: &[u8]) -> bool {
 fn reserved_device(name: &[u16]) -> bool {
     // Device aliases remain special when followed by an extension. Conservatively
     // reject whitespace before the extension and legacy console/clock aliases.
-    let mut stem = name.split(|unit| *unit == u16::from(b'.')).next().unwrap_or_default();
+    let mut stem = name
+        .split(|unit| *unit == u16::from(b'.'))
+        .next()
+        .unwrap_or_default();
     while stem.last() == Some(&u16::from(b' ')) {
         stem = &stem[..stem.len() - 1];
     }
-    let fixed: &[&[u8]] = &[b"CON", b"PRN", b"AUX", b"NUL", b"CONIN$", b"CONOUT$", b"CLOCK$"];
+    let fixed: &[&[u8]] = &[
+        b"CON", b"PRN", b"AUX", b"NUL", b"CONIN$", b"CONOUT$", b"CLOCK$",
+    ];
     fixed.iter().any(|alias| ascii_eq(stem, alias))
         || (stem.len() == 4
             && (ascii_eq(&stem[..3], b"COM") || ascii_eq(&stem[..3], b"LPT"))
@@ -175,10 +185,12 @@ fn valid_component(name: &[u16]) -> bool {
     if name.is_empty()
         || name.len() > MAX_COMPONENT_UNITS
         || matches!(name.last().copied(), Some(0x20 | 0x2e))
-        || name.iter().any(|&unit| matches!(
-            unit,
-            0..=31 | 0x7f..=0x9f | 0x22 | 0x2a | 0x2f | 0x3a | 0x3c | 0x3e | 0x3f | 0x5c | 0x7c
-        ))
+        || name.iter().any(|&unit| {
+            matches!(
+                unit,
+                0..=31 | 0x7f..=0x9f | 0x22 | 0x2a | 0x2f | 0x3a | 0x3c | 0x3e | 0x3f | 0x5c | 0x7c
+            )
+        })
         || std::char::decode_utf16(name.iter().copied()).any(|unit| unit.is_err())
     {
         return false;
@@ -208,8 +220,12 @@ pub(crate) fn resolve<'a>(
     // volume session. The self-parent record is an additional conservative check,
     // never a way to discover a root or establish volume provenance.
     let root_entry = lookup(root).ok_or(CandidateError::InvalidRoot)?;
-    if root.0 == 0 || root_entry.file != root.0 || root_entry.parent != root.0
-        || root_entry.attributes & DIRECTORY == 0 || root_entry.attributes & REPARSE_POINT != 0 {
+    if root.0 == 0
+        || root_entry.file != root.0
+        || root_entry.parent != root.0
+        || root_entry.attributes & DIRECTORY == 0
+        || root_entry.attributes & REPARSE_POINT != 0
+    {
         return Err(CandidateError::InvalidRoot);
     }
 
@@ -240,12 +256,22 @@ pub(crate) fn resolve<'a>(
             .and_then(|sum| sum.checked_add(usize::from(!components.is_empty())))
             .filter(|sum| *sum <= limits.max_relative_units)
             .ok_or(CandidateError::LengthLimit)?;
-        components.try_reserve(1).map_err(|_| CandidateError::Allocation)?;
-        components.push(CandidateComponent { file: current, attributes: entry.attributes, name: entry.name });
+        components
+            .try_reserve(1)
+            .map_err(|_| CandidateError::Allocation)?;
+        components.push(CandidateComponent {
+            file: current,
+            attributes: entry.attributes,
+            name: entry.name,
+        });
         current = FileReference(entry.parent);
     }
     components.reverse();
-    Ok(CandidatePath { root, components, relative_units: total })
+    Ok(CandidatePath {
+        root,
+        components,
+        relative_units: total,
+    })
 }
 
 #[cfg(test)]

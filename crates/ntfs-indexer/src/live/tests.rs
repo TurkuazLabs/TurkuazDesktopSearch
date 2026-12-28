@@ -540,7 +540,6 @@ fn benchmark_live_delta() {
     }
 }
 
-
 const PATH_ROOT: u64 = 0x0005_0000_0000_0005;
 const PATH_DIR: u64 = 0x0002_0000_0000_0040;
 const PATH_LEAF: u64 = 0x0003_0000_0000_0041;
@@ -548,41 +547,85 @@ const PATH_NEW_DIR: u64 = 0x0004_0000_0000_0042;
 
 fn path_catalogue() -> LiveCatalogue {
     let mut builder = VolumeIndexBuilder::new(IndexLimits {
-        max_records: 10, max_name_units: 100, max_folded_bytes: 100,
+        max_records: 10,
+        max_name_units: 100,
+        max_folded_bytes: 100,
     });
     for (file, parent, attributes, name) in [
         (PATH_LEAF, PATH_DIR, 0, "fixture.txt"),
         (PATH_ROOT, PATH_ROOT, 0x10, "."),
         (PATH_DIR, PATH_ROOT, 0x10, "original"),
     ] {
-        builder.push(file, parent, attributes, &name.encode_utf16().collect::<Vec<_>>()).unwrap();
+        builder
+            .push(
+                file,
+                parent,
+                attributes,
+                &name.encode_utf16().collect::<Vec<_>>(),
+            )
+            .unwrap();
     }
     LiveCatalogue::new(builder.finish(), INITIAL, delta_limits()).unwrap()
 }
 
 fn path_for(catalogue: &LiveCatalogue, file: u64) -> Result<Vec<u16>, CandidateError> {
-    catalogue.resolve_candidate(FileReference(PATH_ROOT), FileReference(file), PathLimits::default())?.relative_utf16()
+    catalogue
+        .resolve_candidate(
+            FileReference(PATH_ROOT),
+            FileReference(file),
+            PathLimits::default(),
+        )?
+        .relative_utf16()
 }
 
 #[test]
 fn descendant_path_uses_live_parent_rename_move_and_delete() {
     let mut catalogue = path_catalogue();
-    assert_eq!(path_for(&catalogue, PATH_LEAF), Err(CandidateError::NotCaughtUp));
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF),
+        Err(CandidateError::NotCaughtUp)
+    );
     let mut initial = source(vec![info(100)], vec![]);
-    assert_eq!(catalogue.refresh(&mut initial, 1, || false).unwrap(), RefreshStatus::CaughtUp);
-    assert_eq!(path_for(&catalogue, PATH_LEAF).unwrap(), "original\\fixture.txt".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(
+        catalogue.refresh(&mut initial, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF).unwrap(),
+        "original\\fixture.txt".encode_utf16().collect::<Vec<_>>()
+    );
 
     let mut rename = source(
         vec![info(200), info(200)],
-        vec![(100, page(200, vec![
-            event(PATH_NEW_DIR, PATH_ROOT, 101, FILE_CREATE, "outer"),
-            event(PATH_DIR, PATH_ROOT, 102, RENAME_OLD_NAME, "original"),
-            event(PATH_DIR, PATH_NEW_DIR, 103, RENAME_NEW_NAME, "renamed"),
-        ]))],
+        vec![(
+            100,
+            page(
+                200,
+                vec![
+                    event(PATH_NEW_DIR, PATH_ROOT, 101, FILE_CREATE, "outer"),
+                    event(PATH_DIR, PATH_ROOT, 102, RENAME_OLD_NAME, "original"),
+                    event(PATH_DIR, PATH_NEW_DIR, 103, RENAME_NEW_NAME, "renamed"),
+                ],
+            ),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut rename, 1, || false).unwrap(), RefreshStatus::CaughtUp);
-    assert_eq!(path_for(&catalogue, PATH_LEAF).unwrap(), "outer\\renamed\\fixture.txt".encode_utf16().collect::<Vec<_>>());
-    let candidate = catalogue.resolve_candidate(FileReference(PATH_ROOT), FileReference(PATH_LEAF), PathLimits::default()).unwrap();
+    assert_eq!(
+        catalogue.refresh(&mut rename, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF).unwrap(),
+        "outer\\renamed\\fixture.txt"
+            .encode_utf16()
+            .collect::<Vec<_>>()
+    );
+    let candidate = catalogue
+        .resolve_candidate(
+            FileReference(PATH_ROOT),
+            FileReference(PATH_LEAF),
+            PathLimits::default(),
+        )
+        .unwrap();
     assert_eq!(candidate.components()[0].file, FileReference(PATH_NEW_DIR));
     assert_eq!(candidate.components()[1].file, FileReference(PATH_DIR));
     // The leaf itself was not edited; its parent chain came entirely from current state.
@@ -590,10 +633,22 @@ fn descendant_path_uses_live_parent_rename_move_and_delete() {
 
     let mut delete = source(
         vec![info(300), info(300)],
-        vec![(200, page(300, vec![event(PATH_DIR, PATH_NEW_DIR, 201, FILE_DELETE, "renamed")]))],
+        vec![(
+            200,
+            page(
+                300,
+                vec![event(PATH_DIR, PATH_NEW_DIR, 201, FILE_DELETE, "renamed")],
+            ),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut delete, 1, || false).unwrap(), RefreshStatus::CaughtUp);
-    assert_eq!(path_for(&catalogue, PATH_LEAF), Err(CandidateError::MissingReference));
+    assert_eq!(
+        catalogue.refresh(&mut delete, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF),
+        Err(CandidateError::MissingReference)
+    );
 }
 
 #[test]
@@ -601,23 +656,50 @@ fn pending_rename_and_reparse_change_block_path_candidates() {
     let mut catalogue = path_catalogue();
     let mut pending = source(
         vec![info(150), info(150)],
-        vec![(100, page(150, vec![event(PATH_DIR, PATH_ROOT, 110, RENAME_OLD_NAME, "original")]))],
+        vec![(
+            100,
+            page(
+                150,
+                vec![event(PATH_DIR, PATH_ROOT, 110, RENAME_OLD_NAME, "original")],
+            ),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut pending, 1, || false).unwrap(), RefreshStatus::AwaitingRename);
-    assert_eq!(path_for(&catalogue, PATH_LEAF), Err(CandidateError::NotCaughtUp));
+    assert_eq!(
+        catalogue.refresh(&mut pending, 1, || false).unwrap(),
+        RefreshStatus::AwaitingRename
+    );
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF),
+        Err(CandidateError::NotCaughtUp)
+    );
 
     let mut renamed = source(
         vec![info(200), info(200)],
-        vec![(150, page(200, vec![event(PATH_DIR, PATH_ROOT, 151, RENAME_NEW_NAME, "renamed")]))],
+        vec![(
+            150,
+            page(
+                200,
+                vec![event(PATH_DIR, PATH_ROOT, 151, RENAME_NEW_NAME, "renamed")],
+            ),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut renamed, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+    assert_eq!(
+        catalogue.refresh(&mut renamed, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert!(path_for(&catalogue, PATH_LEAF).is_ok());
 
     let mut changed = event(PATH_DIR, PATH_ROOT, 201, REPARSE_POINT_CHANGE, "renamed");
     changed.record.attributes = 0x410;
-    let mut reparse = source(vec![info(300), info(300)], vec![(200, page(300, vec![changed]))]);
+    let mut reparse = source(
+        vec![info(300), info(300)],
+        vec![(200, page(300, vec![changed]))],
+    );
     assert!(catalogue.refresh(&mut reparse, 1, || false).is_err());
-    assert_eq!(path_for(&catalogue, PATH_LEAF), Err(CandidateError::CatalogueInvalid));
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF),
+        Err(CandidateError::CatalogueInvalid)
+    );
     assert!(catalogue.search("fixture", 1).is_err());
 }
 
@@ -627,14 +709,29 @@ fn deleted_leaf_never_falls_back_to_base_or_reused_reference() {
     let reused = PATH_LEAF ^ (1 << 48);
     let mut changes = source(
         vec![info(200), info(200)],
-        vec![(100, page(200, vec![
-            event(PATH_LEAF, PATH_DIR, 101, FILE_DELETE, "fixture.txt"),
-            event(reused, PATH_DIR, 102, FILE_CREATE, "new.txt"),
-        ]))],
+        vec![(
+            100,
+            page(
+                200,
+                vec![
+                    event(PATH_LEAF, PATH_DIR, 101, FILE_DELETE, "fixture.txt"),
+                    event(reused, PATH_DIR, 102, FILE_CREATE, "new.txt"),
+                ],
+            ),
+        )],
     );
-    assert_eq!(catalogue.refresh(&mut changes, 1, || false).unwrap(), RefreshStatus::CaughtUp);
-    assert_eq!(path_for(&catalogue, PATH_LEAF), Err(CandidateError::MissingReference));
-    assert_eq!(path_for(&catalogue, reused).unwrap(), "original\\new.txt".encode_utf16().collect::<Vec<_>>());
+    assert_eq!(
+        catalogue.refresh(&mut changes, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
+    assert_eq!(
+        path_for(&catalogue, PATH_LEAF),
+        Err(CandidateError::MissingReference)
+    );
+    assert_eq!(
+        path_for(&catalogue, reused).unwrap(),
+        "original\\new.txt".encode_utf16().collect::<Vec<_>>()
+    );
 }
 
 #[test]
@@ -658,18 +755,25 @@ fn benchmark_candidate_paths() {
     builder.push(PATH_ROOT, PATH_ROOT, 0x10, &[46]).unwrap();
     for index in 0..DIRS {
         let name: Vec<_> = format!("d-{index:04}").encode_utf16().collect();
-        builder.push(DIR_START + index, PATH_ROOT, 0x10, &name).unwrap();
+        builder
+            .push(DIR_START + index, PATH_ROOT, 0x10, &name)
+            .unwrap();
     }
     for index in 0..FILES {
         let name: Vec<_> = format!("f-{index:07}.txt").encode_utf16().collect();
-        builder.push(FILE_START + index, DIR_START + index % DIRS, 0, &name).unwrap();
+        builder
+            .push(FILE_START + index, DIR_START + index % DIRS, 0, &name)
+            .unwrap();
     }
     let base = builder.finish();
     let start = Instant::now();
     let mut catalogue = LiveCatalogue::new(base, INITIAL, delta_limits()).unwrap();
     let build = start.elapsed();
     let mut initial = source(vec![info(100)], vec![]);
-    assert_eq!(catalogue.refresh(&mut initial, 1, || false).unwrap(), RefreshStatus::CaughtUp);
+    assert_eq!(
+        catalogue.refresh(&mut initial, 1, || false).unwrap(),
+        RefreshStatus::CaughtUp
+    );
     assert_eq!(catalogue.base.len(), COUNT as usize);
     let mut samples: Vec<Duration> = Vec::new();
     for sample in 0..SAMPLES {
@@ -677,7 +781,13 @@ fn benchmark_candidate_paths() {
         for item in 0..RESULTS {
             let index = (sample * 9973 + item * 7919) % FILES;
             let file = FILE_START + index;
-            let candidate = catalogue.resolve_candidate(FileReference(PATH_ROOT), FileReference(file), PathLimits::default()).unwrap();
+            let candidate = catalogue
+                .resolve_candidate(
+                    FileReference(PATH_ROOT),
+                    FileReference(file),
+                    PathLimits::default(),
+                )
+                .unwrap();
             assert_eq!(candidate.components().len(), 2);
             assert_eq!(candidate.components()[1].file, FileReference(file));
             black_box(candidate.relative_utf16().unwrap());
