@@ -219,6 +219,24 @@ mod tests {
     }
 
     #[test]
+    fn nonfixed_sources_are_always_transient_and_legacy_abi_is_bounded() {
+        assert_eq!(std::mem::size_of::<FileInformation>(), 52);
+        for kind in [
+            SourceKind::Fixed,
+            SourceKind::Removable,
+            SourceKind::Optical,
+            SourceKind::Network,
+        ] {
+            let source = SourceSession {
+                kind,
+                identity: None,
+                allow_network: true,
+            };
+            assert_eq!(source.transient_only(), kind != SourceKind::Fixed);
+        }
+    }
+
+    #[test]
     fn external_identity_rejects_replaced_root_and_cancellation() {
         let root = std::env::temp_dir().join(format!("tds-source-fixture-{}", std::process::id()));
         fs::create_dir(&root).unwrap();

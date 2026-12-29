@@ -106,9 +106,10 @@ pub fn root_shape(root: &Path) -> Option<RootShape> {
             }
             _ => return None,
         };
-        if root.components().any(|part| {
-            matches!(part, Component::Normal(name) if name.encode_wide().any(|unit| unit == b':' as u16 || unit == 0))
-        }) {
+        if root
+            .components()
+            .any(|part| matches!(part, Component::Normal(name) if !valid(name)))
+        {
             return None;
         }
         Some(shape)
@@ -650,6 +651,8 @@ mod root_shape_tests {
             r"\\example.invalid\pipe",
             r"\\example.invalid\documents\..\other",
             r"\\example.invalid\documents\file:stream",
+            r"\\example.invalid\documents\.. ",
+            r"\\example.invalid\documents\folder.",
             r"C:relative",
             r"C:\file:stream",
         ] {
