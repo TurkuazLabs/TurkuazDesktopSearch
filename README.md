@@ -17,7 +17,7 @@ P0.04 extends the compact, immutable in-memory index: full file and parent refer
 
 P0.05 introduces the first Windows desktop executable, using native controls and a separate unprivileged, explicitly selected local-folder catalogue. This is a scoped folder-search candidate, not a whole-volume NTFS GUI. No automatic disk scans, service, elevation request, or telemetry. See [desktop candidate and limitations](docs/desktop-candidate.md).
 
-On Windows, build and start the candidate from the repository root with `cargo run --locked -p turkuaz-desktop-search`. Start as a normal user. Enter an absolute local or removable drive folder path, press **Tara**, then type a file name. The application does not install anything. Appearance can be selected as Açık, Koyu, Turkuaz or Otomatik; automatic mode supports local time or the Windows preference. Appearance settings are stored only for the current user.
+On Windows, build and start the candidate from the repository root with `cargo run --locked -p turkuaz-desktop-search`. Start as a normal user. Type a filename directly for general search; the first query scans accessible mounted fixed drive letters within documented budgets. To narrow the scope choose **Klasör seç…** or type an absolute folder path and press **Yenile / Tara**. Network folder admission remains explicitly opt-in under **Araçlar**. Appearance is in the native **Görünüm** menu; Açık, Koyu, Turkuaz and Otomatik (local time or Windows preference) are per-user preferences. The application does not install anything.
 
 P0.06a adds a bounded versioned folder snapshot codec. P0.06b adds opt-in Windows current-user DPAPI storage and native directory identity checks, with load-or-build, refresh and remove controls. The default is memory-only; no startup scan or automatic cache read. Cached results may omit new files until refreshed. The candidate still requires normal-user Windows interactive acceptance. See [folder snapshots](docs/folder-snapshots.md). P0.06c starts a read-only selected-folder watcher before the explicit scan and reconciles changed parent listings and new/changed descendant trees. Notification loss invalidates the catalogue and requires an explicit refresh. The saved cache is not automatically updated, and changes while the program is closed can still be missing. See [live folder tracking](docs/folder-live.md).
 
@@ -28,6 +28,8 @@ P0.08 adds removable/optical folders and optional mapped/UNC network folders. Fo
 P0.09 hardens ancestor traversal, session identity and cache-directory replacement checks. Windows CI exercises the real selected-folder worker through hidden native controls on generated temporary files and records scan/query timing. Normal-user interactive and physical-device tests remain separate. See [security and runtime acceptance](docs/security-runtime-acceptance.md).
 
 P0.10 adds a commit-bound [Windows x64 portable QA packaging pipeline](docs/windows-qa-package.md). The unsigned QA artifact is available only after a successful exact-candidate workflow, not a production release or installer.
+
+P0.11 makes [general search and the native menu](docs/general-search-menu.md) the default experience. The general catalogue is memory-only and capped, may omit paths, and requires refresh for new files; it is not a raw NTFS whole-volume GUI. The optional selected-folder mode retains its existing live/cache behavior.
 
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 

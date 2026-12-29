@@ -9,6 +9,8 @@ Bagimli Oldugu Katman: Documentation
 
 # P0.05 desktop candidate
 
+P0.11 supersedes the original initial folder-only UI described below: [default general search and native menus](general-search-menu.md) now use a user-initiated memory-only fixed-drive candidate, with optional selected-folder mode. The original folder-specific authorization/cache/live mechanics remain in that mode. Native interactive acceptance remains pending.
+
 ## Run
 
 Windows 10/11 target, normal user token only. From the repository root, use

@@ -21,7 +21,7 @@ pub use turkuaz_search_core::CaseMode;
 
 use std::fs::{self, File, Metadata};
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use turkuaz_search_core::{MatchVisit, RelativePathError, RelativePaths, SearchIndex};
 
 pub const ENTRY_LIMIT: usize = 250_000;
@@ -274,6 +274,141 @@ impl FolderIndex {
         })
     }
 
+    /// Builds a bounded, memory-only general-search candidate for one local root.
+    /// Unlike a selected-folder scan, capacity exhaustion returns an explicitly
+    /// partial catalogue rather than discarding results from the entire drive.
+    /// The Windows caller must admit and verify the fixed-drive session before
+    /// and after this operation. No raw volume access or persistence.
+    // @dev-id TDS-GENERAL-001
+    // @purpose Breadth-first candidate enumeration from the user's local roots.
+    // @contract All disclosure still passes search_request's current-user checks.
+    pub fn scan_general(
+        root: &Path,
+        cancel: &AtomicBool,
+        max_entries: usize,
+        max_path_bytes: usize,
+        progress: &AtomicUsize,
+    ) -> Result<(Self, bool), ScanError> {
+        use std::collections::VecDeque;
+        const MAX_FRONTIER: usize = 16_384;
+        const MAX_FRONTIER_BYTES: usize = 8 * 1024 * 1024;
+        if cancelled(cancel) {
+            return Err(ScanError::Cancelled);
+        }
+        if root_shape(root) != Some(RootShape::Disk)
+            || !no_reparse(root)
+            || max_entries == 0
+            || max_entries > 1_000_000
+            || max_path_bytes == 0
+            || max_path_bytes > 128 * 1024 * 1024
+        {
+            return Err(ScanError::InvalidRoot);
+        }
+        let canonical_root = fs::canonicalize(root).map_err(|_| ScanError::UnreadableRoot)?;
+        let mut dirs = VecDeque::from([(root.to_path_buf(), 0usize)]);
+        let mut queued_bytes = root.as_os_str().len();
+        let mut used_bytes = 0usize;
+        let mut visited = 0usize;
+        let mut stats = ScanStats::default();
+        let mut index = SearchIndex::new();
+        let mut partial = false;
+
+        // One directory handle at a time. Ordinary ancestor and canonical
+        // checks precede directory traversal; enumerated names are candidates
+        // only, not authorized results. Breadth first avoids descending into
+        // one huge subtree before inspecting other top-level folders.
+        'scan: while let Some((dir, depth)) = dirs.pop_front() {
+            queued_bytes -= dir.as_os_str().len();
+            if cancelled(cancel) {
+                return Err(ScanError::Cancelled);
+            }
+            if !no_reparse(&dir) || !within(&dir, &canonical_root) {
+                if depth == 0 {
+                    return Err(ScanError::UnreadableRoot);
+                }
+                partial = true;
+                stats.skipped += 1;
+                continue;
+            }
+            let entries = match fs::read_dir(&dir) {
+                Ok(entries) => entries,
+                Err(_) if depth == 0 => return Err(ScanError::UnreadableRoot),
+                Err(_) => {
+                    stats.skipped += 1;
+                    partial = true;
+                    continue;
+                }
+            };
+            for entry in entries {
+                if cancelled(cancel) {
+                    return Err(ScanError::Cancelled);
+                }
+                if visited == max_entries {
+                    partial = true;
+                    break 'scan;
+                }
+                visited += 1;
+                progress.fetch_add(1, Ordering::Relaxed);
+                let Ok(entry) = entry else {
+                    stats.skipped += 1;
+                    partial = true;
+                    continue;
+                };
+                let Ok(metadata) = entry.metadata() else {
+                    stats.skipped += 1;
+                    partial = true;
+                    continue;
+                };
+                if is_reparse(&metadata) || (!metadata.is_file() && !metadata.is_dir()) {
+                    stats.skipped += 1;
+                    partial = true;
+                    continue;
+                }
+                let path = entry.path();
+                let bytes = path.as_os_str().len();
+                if bytes > max_path_bytes.saturating_sub(used_bytes) {
+                    partial = true;
+                    break 'scan;
+                }
+                if metadata.is_dir() {
+                    if depth + 1 >= DEPTH_LIMIT
+                        || dirs.len() >= MAX_FRONTIER
+                        || bytes > MAX_FRONTIER_BYTES.saturating_sub(queued_bytes)
+                    {
+                        partial = true;
+                        stats.skipped += 1;
+                    } else {
+                        queued_bytes += bytes;
+                        dirs.push_back((path.clone(), depth + 1));
+                    }
+                }
+                if index.insert(path) {
+                    used_bytes += bytes;
+                    stats.indexed += 1;
+                }
+            }
+        }
+        if cancelled(cancel) {
+            return Err(ScanError::Cancelled);
+        }
+        if !no_reparse(root) || fs::canonicalize(root).ok().as_ref() != Some(&canonical_root) {
+            return Err(ScanError::UnreadableRoot);
+        }
+        if cancelled(cancel) {
+            return Err(ScanError::Cancelled);
+        }
+        Ok((
+            Self {
+                root: root.to_path_buf(),
+                canonical_root,
+                index,
+                stats,
+                cached: false,
+            },
+            partial,
+        ))
+    }
+
     /// Restored candidates can omit new paths; do not describe them as a live scan.
     pub fn is_cached(&self) -> bool {
         self.cached
@@ -451,6 +586,37 @@ mod tests {
         // The ordinary-ancestor check must reject the link itself first.
         let error = plain_path_metadata(&link.join("missing.txt")).unwrap_err();
         assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
+    }
+
+    #[test]
+    fn general_scan_publishes_partial_budget_and_rechecks_paths() {
+        let fixture = Fixture::new();
+        let first = fixture.0.join("one.txt");
+        let second = fixture.0.join("two.txt");
+        fs::write(&first, b"fixture").unwrap();
+        fs::write(&second, b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicUsize::new(0);
+        let (partial_index, partial) =
+            FolderIndex::scan_general(&fixture.0, &cancel, 1, 4096, &progress).unwrap();
+        assert!(partial);
+        assert_eq!(partial_index.stats().indexed, 1);
+        assert_eq!(progress.load(Ordering::Relaxed), 1);
+        let (index, partial) =
+            FolderIndex::scan_general(&fixture.0, &cancel, 10, 4096, &progress).unwrap();
+        assert!(!partial);
+        assert_eq!(index.search("txt", &cancel).len(), 2);
+        fs::remove_file(&first).unwrap();
+        assert_eq!(index.search("txt", &cancel), vec![second]);
+        let (empty, partial) =
+            FolderIndex::scan_general(&fixture.0, &cancel, 10, 1, &progress).unwrap();
+        assert!(partial);
+        assert_eq!(empty.stats().indexed, 0);
+        cancel.store(true, Ordering::Relaxed);
+        assert!(matches!(
+            FolderIndex::scan_general(&fixture.0, &cancel, 10, 4096, &progress),
+            Err(ScanError::Cancelled)
+        ));
     }
 
     #[test]

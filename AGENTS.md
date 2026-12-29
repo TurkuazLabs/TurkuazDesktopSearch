@@ -13,6 +13,7 @@ Bagimli Oldugu Katman: Documentation
 - Preserve the independent Rust core. Keep Windows APIs and desktop rendering outside the portable library.
 - Use format-native metadata comments in technical files and small documented public APIs. Preserve exact paths; avoid implicit working-directory storage.
 - Do not add telemetry, remote indexing, privileged services, dependencies or installation side effects without an explicit design decision. Never include real personal filenames, secrets or machine-specific paths in tests or diagnostic reports.
+- Default general search uses only user-initiated, admitted local fixed drive scopes, with explicit partial coverage and optional native folder selection. Keep theme/settings in logical native menus or on-demand settings panels; do not add duplicate entrypoints. General mode is memory-only; selected-folder policy remains intact.
 - Keep tests synthetic and report the actual commands and results separately from CI and Windows runtime evidence.
 - The maintainer applies BURAK DEV STANDARD v3.6.0. Its private source material is not distributed through this public repository.
 - Project-authored source is MPL-2.0; preserve its SPDX notices, upstream licenses, and the source-distribution requirements of MPL. Do not relicense third-party material or imply a trademark grant.

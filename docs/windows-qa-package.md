@@ -30,13 +30,13 @@ signature, exhaustive OS/toolchain SBOM, or clean-device runtime acceptance.
 
 - Verify ZIP SHA-256, extract to a fresh user-controlled path, and launch as
   a normal user on Windows 10/11 x64. Do not bypass Windows security warnings.
-- Scan a synthetic local folder; verify exact names, Turkish case, filters,
+- Type a filename without selecting a folder; observe general scan progress, partial coverage and results across accessible local fixed drives. Select a synthetic local folder using the native picker; verify exact names, Turkish case, filters,
   open/navigation actions where available, live create/rename/delete, and
-  refresh. Check network opt-in and removable drive behavior separately.
+  refresh. Check native menu commands, settings panel and picker cancellation. Check network opt-in and removable drive behavior separately.
 - Check theme, DPI, closing and reopening; verify optional cache removal.
   Appearance and explicit cache may use per-user application data.
 - Record device/OS, exact commit, measured latency and observed failures.
-  Raw whole-volume NTFS search is not a GUI capability of this candidate.
+  General mode is bounded and memory-only; raw whole-volume NTFS search is not a GUI capability of this candidate.
 - Portable extraction is not installation; there is no registry change or
   setup/uninstall step in this packager. Deleting the extracted folder does
   not automatically remove optional per-user data.

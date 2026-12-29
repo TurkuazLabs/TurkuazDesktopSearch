@@ -9,6 +9,8 @@
 use crate::{
     appearance::{Appearance, Combo, CBN_SELCHANGE},
     cache_store::{self, CacheError, CacheMode, CacheStatus},
+    general::{GeneralIndex, GeneralSearch},
+    menu,
     native::*,
     native_theme as nt,
     source::{SourceKind, SourceSession},
@@ -19,7 +21,7 @@ use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
 use std::sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc::{self, Receiver, TryRecvError},
     Arc,
 };
@@ -34,11 +36,10 @@ const ROOT_EDIT: usize = 101;
 const START: usize = 102;
 const STOP: usize = 103;
 const QUERY_EDIT: usize = 104;
-const CACHE_MODE: usize = 105;
-const CACHE_DELETE: usize = 106;
+const BROWSE: usize = 105;
+const GENERAL: usize = 106;
 const KIND_FILTER: usize = 107;
 const CASE_FILTER: usize = 108;
-const SOURCE_MODE: usize = 109;
 const SOURCE_POLL: Duration = Duration::from_secs(2);
 const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 const TIMER: usize = 1;
@@ -47,6 +48,8 @@ const DEBOUNCE: Duration = Duration::from_millis(100);
 
 enum Reply {
     Scan(Result<WatchedScan, ScanError>),
+    GeneralScan(Result<GeneralIndex, ScanError>),
+    GeneralSearch(SearchRequest, Result<GeneralSearch, SearchError>),
     Reconciled(Result<FolderIndex, ChangeError>),
     SourceChecked(Result<(), ScanError>),
     CacheRemoved(Result<(), CacheError>),
@@ -56,6 +59,7 @@ enum Reply {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum TaskKind {
     Scan,
+    GeneralScan,
     Search,
     Reconcile,
     CheckSource,
@@ -66,6 +70,7 @@ struct Task {
     cancel: Arc<AtomicBool>,
     reply: Receiver<Reply>,
     kind: TaskKind,
+    scope_revision: u64,
 }
 
 impl Task {
@@ -75,14 +80,16 @@ impl Task {
 }
 
 struct View {
+    hwnd: Hwnd,
+    menu: menu::Menu,
     root_label: Hwnd,
-    source_mode: Combo,
     root: Hwnd,
     start: Hwnd,
     stop: Hwnd,
-    cache_label: Hwnd,
-    cache_mode: Combo,
-    cache_delete: Hwnd,
+    browse: Hwnd,
+    general_button: Hwnd,
+    cache_mode: usize,
+    allow_network: bool,
     query_label: Hwnd,
     query: Hwnd,
     kind_label: Hwnd,
@@ -93,6 +100,11 @@ struct View {
     status: Hwnd,
     appearance: Appearance,
     index: Option<Arc<FolderIndex>>,
+    general: Option<Arc<GeneralIndex>>,
+    general_progress: Option<Arc<AtomicUsize>>,
+    #[cfg(test)]
+    general_fixture_roots: Option<Vec<PathBuf>>,
+    scope_revision: u64,
     cache_status: CacheStatus,
     cache_binding: Option<turkuaz_desktop_search::SnapshotBinding>,
     watcher: Option<Watcher>,
@@ -111,9 +123,17 @@ thread_local! {
 
 impl View {
     fn new(hwnd: Hwnd, instance: Handle, preferences: Preferences) -> Option<Self> {
+        let menu = menu::Menu::attach(hwnd)?;
+        let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
+        let query = child(
+            hwnd,
+            instance,
+            "EDIT",
+            "",
+            QUERY_EDIT,
+            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+        );
         let root_label = child(hwnd, instance, "STATIC", text::ROOT, 0, 0);
-        let source_mode = Combo::new(hwnd, instance, SOURCE_MODE, &text::SOURCE_OPTIONS)?;
-        source_mode.select(0);
         let root = child(
             hwnd,
             instance,
@@ -138,25 +158,21 @@ impl View {
             STOP,
             WS_TABSTOP | nt::BS_OWNERDRAW,
         );
-        let cache_label = child(hwnd, instance, "STATIC", text::CACHE_LABEL, 0, 0);
-        let cache_mode = Combo::new(hwnd, instance, CACHE_MODE, &text::CACHE_OPTIONS)?;
-        cache_mode.select(0);
-        let cache_delete = child(
+        let browse = child(
             hwnd,
             instance,
             "BUTTON",
-            text::CACHE_DELETE,
-            CACHE_DELETE,
+            text::BROWSE,
+            BROWSE,
             WS_TABSTOP | nt::BS_OWNERDRAW,
         );
-        let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
-        let query = child(
+        let general_button = child(
             hwnd,
             instance,
-            "EDIT",
-            "",
-            QUERY_EDIT,
-            WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
+            "BUTTON",
+            text::GENERAL,
+            GENERAL,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
         );
         let kind_label = child(hwnd, instance, "STATIC", text::KIND_LABEL, 0, 0);
         let kind_filter = Combo::new(hwnd, instance, KIND_FILTER, &text::KIND_OPTIONS)?;
@@ -178,8 +194,8 @@ impl View {
             root,
             start,
             stop,
-            cache_label,
-            cache_delete,
+            browse,
+            general_button,
             query_label,
             query,
             kind_label,
@@ -198,20 +214,20 @@ impl View {
             SendMessageW(query, EM_SETLIMITTEXT, QUERY_LIMIT, 0);
             SendMessageW(results, LB_SETHORIZONTALEXTENT, 4096, 0);
             EnableWindow(stop, 0);
-            EnableWindow(query, 0);
-            EnableWindow(kind_filter.0, 0);
-            EnableWindow(case_filter.0, 0);
+            // The empty location means general search; typing is ready immediately.
         }
         let appearance = Appearance::new(hwnd, instance, preferences)?;
-        Some(Self {
+        let view = Self {
+            hwnd,
+            menu,
             root_label,
-            source_mode,
             root,
             start,
             stop,
-            cache_label,
-            cache_mode,
-            cache_delete,
+            browse,
+            general_button,
+            cache_mode: 0,
+            allow_network: false,
             query_label,
             query,
             kind_label,
@@ -222,6 +238,11 @@ impl View {
             status,
             appearance,
             index: None,
+            general: None,
+            general_progress: None,
+            #[cfg(test)]
+            general_fixture_roots: None,
+            scope_revision: 0,
             cache_status: CacheStatus::Disabled,
             cache_binding: None,
             watcher: None,
@@ -232,33 +253,62 @@ impl View {
             live_gap: false,
             task: None,
             pending: None,
-        })
+        };
+        view.controls();
+        view.sync_appearance_menu();
+        view.layout_client();
+        Some(view)
+    }
+
+    fn layout_client(&self) {
+        let mut rect = Rect::default();
+        // SAFETY: A live top-level window and initialized output rectangle.
+        if unsafe { GetClientRect(self.hwnd, &mut rect) } != 0 {
+            self.layout(rect.right - rect.left, rect.bottom - rect.top);
+        }
+    }
+
+    fn sync_appearance_menu(&self) {
+        self.menu.appearance(
+            self.appearance.selection(),
+            self.appearance.method_index(),
+            self.appearance.settings_visible(),
+        );
+    }
+
+    fn general_mode(&self) -> bool {
+        get_text(self.root).is_empty()
     }
 
     fn layout(&self, width: i32, height: i32) {
         let width = width.max(580);
-        let height = height.max(500);
-        let input_width = width - 240;
-        // SAFETY: All handles belong to the native window and stay alive throughout.
+        let height = height.max(480);
+        let bottom = if self.appearance.settings_visible() {
+            height - 126
+        } else {
+            height
+        };
+        let location_width = width - 280;
+        // SAFETY: All handles belong to this live, same-thread native window.
         unsafe {
-            MoveWindow(self.root_label, 16, 14, width - 276, 20, 1);
-            MoveWindow(self.source_mode.0, width - 252, 8, 236, 120, 1);
-            MoveWindow(self.root, 16, 38, input_width, 28, 1);
-            MoveWindow(self.start, input_width + 26, 38, 90, 28, 1);
-            MoveWindow(self.stop, input_width + 126, 38, 90, 28, 1);
-            MoveWindow(self.cache_label, 16, 78, 62, 22, 1);
-            MoveWindow(self.cache_mode.0, 82, 74, width - 258, 120, 1);
-            MoveWindow(self.cache_delete, width - 164, 74, 148, 28, 1);
-            MoveWindow(self.query_label, 16, 116, width - 32, 20, 1);
-            MoveWindow(self.query, 16, 140, width - 32, 30, 1);
-            MoveWindow(self.kind_label, 16, 183, 48, 22, 1);
-            MoveWindow(self.kind_filter.0, 64, 179, 150, 120, 1);
-            MoveWindow(self.case_label, 230, 183, 58, 22, 1);
-            MoveWindow(self.case_filter.0, 290, 179, width - 306, 120, 1);
-            MoveWindow(self.results, 16, 218, width - 32, height - 394, 1);
-            MoveWindow(self.status, 16, height - 166, width - 32, 32, 1);
+            MoveWindow(self.query_label, 16, 12, width - 32, 20, 1);
+            MoveWindow(self.query, 16, 36, width - 246, 32, 1);
+            MoveWindow(self.start, width - 220, 36, 110, 32, 1);
+            MoveWindow(self.stop, width - 100, 36, 84, 32, 1);
+            MoveWindow(self.root_label, 16, 79, width - 32, 20, 1);
+            MoveWindow(self.root, 16, 102, location_width, 28, 1);
+            MoveWindow(self.browse, location_width + 26, 102, 112, 28, 1);
+            MoveWindow(self.general_button, location_width + 148, 102, 116, 28, 1);
+            MoveWindow(self.kind_label, 16, 147, 48, 22, 1);
+            MoveWindow(self.kind_filter.0, 64, 143, 150, 120, 1);
+            MoveWindow(self.case_label, 230, 147, 58, 22, 1);
+            MoveWindow(self.case_filter.0, 290, 143, width - 306, 120, 1);
+            MoveWindow(self.results, 16, 180, width - 32, (bottom - 236).max(80), 1);
+            MoveWindow(self.status, 16, bottom - 50, width - 32, 44, 1);
         }
-        self.appearance.layout(width, height);
+        if self.appearance.settings_visible() {
+            self.appearance.layout(width, height);
+        }
     }
 
     fn controls(&self) {
@@ -266,19 +316,22 @@ impl View {
             .task
             .as_ref()
             .is_some_and(|task| !matches!(task.kind, TaskKind::Search | TaskKind::CheckSource));
+        let busy = self.task.is_some();
+        let general = self.general_mode();
         // SAFETY: Same-thread control handles are valid until window destruction.
         unsafe {
             EnableWindow(self.root, i32::from(!scanning));
-            EnableWindow(self.source_mode.0, i32::from(!scanning));
-            EnableWindow(self.start, i32::from(self.task.is_none()));
-            EnableWindow(self.cache_mode.0, i32::from(!scanning));
-            EnableWindow(self.cache_delete, i32::from(self.task.is_none()));
-            EnableWindow(self.stop, i32::from(self.task.is_some()));
-            let search_enabled = i32::from(self.index.is_some() && !scanning);
+            EnableWindow(self.browse, i32::from(!busy));
+            EnableWindow(self.general_button, i32::from(!busy));
+            EnableWindow(self.start, i32::from(!busy));
+            EnableWindow(self.stop, i32::from(busy));
+            let search_enabled = i32::from(general || (self.index.is_some() && !scanning));
             EnableWindow(self.query, search_enabled);
             EnableWindow(self.kind_filter.0, search_enabled);
             EnableWindow(self.case_filter.0, search_enabled);
         }
+        self.menu
+            .search_state(busy, general, self.cache_mode, self.allow_network);
     }
 
     fn clear(&self) {
@@ -307,6 +360,7 @@ impl View {
             cancel,
             reply: rx,
             kind,
+            scope_revision: self.scope_revision,
         });
         self.controls();
         true
@@ -317,6 +371,8 @@ impl View {
             return;
         }
         self.index = None;
+        self.general = None;
+        self.general_progress = None;
         self.watcher = None;
         self.source = None;
         self.dirty = DirtyBatch::default();
@@ -326,19 +382,75 @@ impl View {
         self.cache_binding = None;
         self.pending = None;
         self.clear();
+        if self.general_mode() {
+            self.start_general();
+            return;
+        }
         let root = PathBuf::from(get_text(self.root));
         if turkuaz_desktop_search::root_shape(&root).is_none() {
             set_text(self.status, text::INVALID);
             self.controls();
             return;
         }
-        let mode = CacheMode::from_selection(self.cache_mode.selected());
-        let allow_network = self.source_mode.selected() == Some(1);
+        let mode = CacheMode::from_selection(Some(self.cache_mode));
+        let allow_network = self.allow_network;
         set_text(self.status, text::SCANNING);
         self.launch(TaskKind::Scan, move |cancel| {
             Reply::Scan(watch::scan(&root, mode, allow_network, &cancel))
         });
         self.controls();
+    }
+
+    fn start_general(&mut self) {
+        if self.task.is_some() || !self.general_mode() {
+            return;
+        }
+        self.general = None;
+        self.live_gap = false;
+        self.clear();
+        let progress = Arc::new(AtomicUsize::new(0));
+        let worker_progress = progress.clone();
+        #[cfg(test)]
+        let fixture_roots = self.general_fixture_roots.clone();
+        self.general_progress = Some(progress);
+        set_text(self.status, &format!("{}: 0", text::GENERAL_SCANNING));
+        if !self.launch(TaskKind::GeneralScan, move |cancel| {
+            #[cfg(test)]
+            if let Some(roots) = fixture_roots {
+                return Reply::GeneralScan(GeneralIndex::scan_roots(
+                    roots,
+                    false,
+                    &cancel,
+                    &worker_progress,
+                ));
+            }
+            Reply::GeneralScan(GeneralIndex::scan(&cancel, &worker_progress))
+        }) {
+            self.general_progress = None;
+        }
+    }
+
+    fn browse_folder(&mut self) {
+        if self.task.is_some() {
+            return;
+        }
+        if let Some(path) = menu::choose_folder(self.hwnd) {
+            set_text(self.root, &path);
+            self.root_changed();
+            self.start();
+        }
+    }
+
+    fn switch_to_general(&mut self) {
+        if self.task.is_some() {
+            return;
+        }
+        if !self.general_mode() {
+            set_text(self.root, "");
+            self.root_changed();
+        }
+        // SAFETY: The search edit is a live control on this UI thread.
+        unsafe { SetFocus(self.query) };
     }
 
     fn remove_cache(&mut self) {
@@ -370,10 +482,13 @@ impl View {
     }
 
     fn root_changed(&mut self) {
+        self.scope_revision = self.scope_revision.wrapping_add(1);
         if let Some(task) = &self.task {
             task.cancel();
         }
         self.index = None;
+        self.general = None;
+        self.general_progress = None;
         self.watcher = None;
         self.source = None;
         self.dirty = DirtyBatch::default();
@@ -383,7 +498,14 @@ impl View {
         self.cache_binding = None;
         self.pending = None;
         self.clear();
-        set_text(self.status, text::INITIAL);
+        if self.general_mode() {
+            set_text(self.status, text::INITIAL);
+            if !self.request().is_empty() {
+                self.pending = Some(Instant::now());
+            }
+        } else {
+            set_text(self.status, text::FOLDER_INITIAL);
+        }
         self.controls();
     }
 
@@ -403,7 +525,10 @@ impl View {
 
     fn query_changed(&mut self) {
         self.clear();
-        if self.index.is_none() {
+        if self.general_mode() && self.live_gap {
+            self.live_gap = false;
+        }
+        if !self.general_mode() && self.index.is_none() {
             return;
         }
         if let Some(task) = &self.task {
@@ -412,30 +537,109 @@ impl View {
             }
         }
         self.pending = Some(Instant::now());
-        set_text(self.status, text::SEARCHING);
+        if !self.task.as_ref().is_some_and(|task| task.kind == TaskKind::GeneralScan) {
+            set_text(self.status, text::SEARCHING);
+        }
     }
 
     fn command(&mut self, wparam: usize) {
         let id = wparam & 0xffff;
         let notification = (wparam >> 16) & 0xffff;
         if self.appearance.command(id, notification) {
+            self.sync_appearance_menu();
             return;
         }
         match (id, notification) {
-            (START, 0) => self.start(),
-            (STOP, 0) => self.stop(),
-            (CACHE_DELETE, 0) => self.remove_cache(),
-            (ROOT_EDIT, EN_CHANGE) | (SOURCE_MODE, CBN_SELCHANGE) => self.root_changed(),
+            (START | menu::REFRESH, 0) => self.start(),
+            (STOP | menu::STOP, 0) => self.stop(),
+            (GENERAL | menu::GENERAL, 0) => self.switch_to_general(),
+            (BROWSE | menu::BROWSE, 0) => self.browse_folder(),
+            (menu::CACHE_DELETE, 0) => self.remove_cache(),
+            (ROOT_EDIT, EN_CHANGE) => self.root_changed(),
             (QUERY_EDIT, EN_CHANGE)
             | (KIND_FILTER, CBN_SELCHANGE)
             | (CASE_FILTER, CBN_SELCHANGE) => self.query_changed(),
+            (menu::THEME_BASE..=menu::THEME_LAST, 0) => {
+                self.appearance.select_theme(id - menu::THEME_BASE);
+                self.sync_appearance_menu();
+            }
+            (menu::METHOD_BASE..=menu::METHOD_LAST, 0) => {
+                self.appearance.select_method(id - menu::METHOD_BASE);
+                self.sync_appearance_menu();
+            }
+            (menu::THEME_SETTINGS, 0) => {
+                let visible = !self.appearance.settings_visible();
+                self.appearance.set_settings_visible(visible);
+                self.layout_client();
+                self.sync_appearance_menu();
+            }
+            (menu::THEME_RESET, 0) => {
+                self.appearance.reset_preferences();
+                self.sync_appearance_menu();
+            }
+            (menu::CACHE_BASE..=menu::CACHE_LAST, 0)
+                if self.task.is_none() && !self.general_mode() =>
+            {
+                self.cache_mode = id - menu::CACHE_BASE;
+                self.controls();
+            }
+            (menu::NETWORK, 0) if self.task.is_none() && !self.general_mode() => {
+                self.allow_network = !self.allow_network;
+                self.root_changed();
+            }
+            (menu::FOCUS, 0) => {
+                // SAFETY: The search edit belongs to this live window.
+                unsafe { SetFocus(self.query) };
+            }
+            (menu::COPY | menu::PASTE, 0) => {
+                const WM_COPY: u32 = 0x0301;
+                const WM_PASTE: u32 = 0x0302;
+                let message = if id == menu::COPY { WM_COPY } else { WM_PASTE };
+                // SAFETY: Standard edit clipboard command; no borrowed data.
+                unsafe { SendMessageW(self.query, message, 0, 0) };
+                if id == menu::PASTE {
+                    self.query_changed();
+                }
+            }
+            (menu::CLEAR, 0) => {
+                set_text(self.query, "");
+                self.query_changed();
+            }
+            (menu::HELP | menu::ABOUT, 0) => {
+                let label = if id == menu::HELP { text::HELP_USAGE } else { text::ABOUT };
+                // SAFETY: Both strings are valid for the synchronous modal call.
+                unsafe {
+                    MessageBoxW(self.hwnd, wide(label).as_ptr(), wide(text::TITLE).as_ptr(), 0x40);
+                }
+            }
+            (menu::EXIT, 0) => {
+                // SAFETY: Post close after releasing the current View borrow.
+                unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+            }
             _ => {}
         }
     }
 
     fn scan_status(&self) -> String {
+        if self.general_mode() {
+            let Some(index) = &self.general else {
+                return text::INITIAL.into();
+            };
+            let coverage = if index.partial() {
+                format!(" | {}", text::GENERAL_PARTIAL)
+            } else {
+                String::new()
+            };
+            return format!(
+                "{}: {} | {}{}",
+                text::INDEXED,
+                index.indexed(),
+                text::GENERAL_MEMORY,
+                coverage
+            );
+        }
         let Some(index) = &self.index else {
-            return text::INITIAL.into();
+            return text::FOLDER_INITIAL.into();
         };
         if let Some(source) = self.source.filter(|source| source.transient_only()) {
             let label = match source.kind {
@@ -477,6 +681,51 @@ impl View {
 
     fn accept_reply(&mut self, response: Reply) {
         match response {
+            Reply::GeneralScan(outcome) => {
+                self.general_progress = None;
+                if !self.general_mode() {
+                    return;
+                }
+                match outcome {
+                    Ok(index) => {
+                        self.general = Some(Arc::new(index));
+                        self.last_source_check = Instant::now();
+                        set_text(self.status, &self.scan_status());
+                        self.pending = Some(Instant::now());
+                    }
+                    Err(error) => {
+                        self.general = None;
+                        self.pending = None;
+                        set_text(
+                            self.status,
+                            if error == ScanError::Cancelled {
+                                text::CANCELLED
+                            } else {
+                                text::GENERAL_UNAVAILABLE
+                            },
+                        );
+                    }
+                }
+            }
+            Reply::GeneralSearch(request, outcome) => {
+                if !self.general_mode() || self.general.is_none() || self.request() != request {
+                    self.clear();
+                    return;
+                }
+                match outcome {
+                    Ok(batch) => {
+                        if let Some((paths, limited)) = batch.display_for(&request) {
+                            self.publish(paths, limited);
+                        } else {
+                            self.clear();
+                            set_text(self.status, text::WORKER_ERROR);
+                        }
+                    }
+                    Err(SearchError::Unavailable) => self.invalidate_live(),
+                    Err(SearchError::Cancelled) => set_text(self.status, text::CANCELLED),
+                    Err(SearchError::InvalidQuery) => set_text(self.status, text::QUERY_INVALID),
+                }
+            }
             Reply::Scan(Ok(scan)) => {
                 let outcome = scan.outcome;
                 let index = outcome.index;
@@ -484,7 +733,7 @@ impl View {
                 if index.root() != root.as_path() {
                     self.index = None;
                     self.clear();
-                    set_text(self.status, text::INITIAL);
+                    set_text(self.status, text::FOLDER_INITIAL);
                     self.controls();
                     return;
                 }
@@ -579,26 +828,31 @@ impl View {
                         return;
                     }
                 };
-                let count = paths
-                    .iter()
-                    .filter(|path| add_result(self.results, path))
-                    .count();
-                let message = if count != paths.len() {
-                    self.clear();
-                    text::WORKER_ERROR.into()
-                } else if limited {
-                    format!("{}: {}  |  {}", text::RESULTS, count, text::SEARCH_LIMIT)
-                } else if count == 0 {
-                    text::NO_RESULT.into()
-                } else {
-                    format!("{}: {}", text::RESULTS, count)
-                };
-                set_text(
-                    self.status,
-                    &format!("{}  |  {}", message, self.scan_status()),
-                );
+                self.publish(paths, limited);
             }
         }
+    }
+
+    fn publish(&self, paths: Vec<PathBuf>, limited: bool) {
+        self.clear();
+        let count = paths
+            .iter()
+            .filter(|path| add_result(self.results, path))
+            .count();
+        let message = if count != paths.len() {
+            self.clear();
+            text::WORKER_ERROR.into()
+        } else if limited {
+            format!("{}: {}  |  {}", text::RESULTS, count, text::SEARCH_LIMIT)
+        } else if count == 0 {
+            text::NO_RESULT.into()
+        } else {
+            format!("{}: {}", text::RESULTS, count)
+        };
+        set_text(
+            self.status,
+            &format!("{}  |  {}", message, self.scan_status()),
+        );
     }
 
     fn invalidate_live(&mut self) {
@@ -606,6 +860,8 @@ impl View {
             task.cancel();
         }
         self.index = None;
+        self.general = None;
+        self.general_progress = None;
         self.watcher = None;
         self.source = None;
         self.dirty = DirtyBatch::default();
@@ -613,7 +869,10 @@ impl View {
         self.pending = None;
         self.live_gap = true;
         self.clear();
-        set_text(self.status, text::LIVE_GAP);
+        set_text(
+            self.status,
+            if self.general_mode() { text::GENERAL_UNAVAILABLE } else { text::LIVE_GAP },
+        );
         self.controls();
     }
 
@@ -647,20 +906,46 @@ impl View {
             let reply = task.reply.try_recv();
             let cancelled = task.cancel.load(Ordering::Relaxed);
             let kind = task.kind;
+            let stale_scope = task.scope_revision != self.scope_revision;
             match reply {
                 Err(TryRecvError::Empty) => {
-                    if kind == TaskKind::CheckSource
-                        && self.source.is_some()
+                    if !stale_scope
+                        && kind == TaskKind::CheckSource
+                        && (self.source.is_some() || self.general.is_some())
                         && self.last_source_check.elapsed() >= SOURCE_CHECK_TIMEOUT
                     {
                         self.invalidate_live();
+                    }
+                    if !stale_scope && kind == TaskKind::GeneralScan && !cancelled {
+                        if let Some(progress) = &self.general_progress {
+                            set_text(
+                                self.status,
+                                &format!(
+                                    "{}: {}",
+                                    text::GENERAL_SCANNING,
+                                    progress.load(Ordering::Relaxed)
+                                ),
+                            );
+                        }
                     }
                     return;
                 }
                 result => {
                     self.task = None;
-                    if self.live_gap && kind != TaskKind::RemoveCache {
-                        set_text(self.status, text::LIVE_GAP);
+                    if kind == TaskKind::GeneralScan {
+                        self.general_progress = None;
+                    }
+                    if stale_scope {
+                        // A cancelled old location cannot overwrite the new scope's status.
+                    } else if self.live_gap && kind != TaskKind::RemoveCache {
+                        set_text(
+                            self.status,
+                            if self.general_mode() {
+                                text::GENERAL_UNAVAILABLE
+                            } else {
+                                text::LIVE_GAP
+                            },
+                        );
                     } else if cancelled {
                         if matches!(kind, TaskKind::Reconcile | TaskKind::CheckSource) {
                             self.invalidate_live();
@@ -679,6 +964,10 @@ impl View {
             }
         }
         if self.live_gap {
+            return;
+        }
+        if self.general_mode() {
+            self.tick_general();
             return;
         }
         if !self.dirty.is_empty() {
@@ -734,6 +1023,40 @@ impl View {
             Reply::Search(request, outcome)
         });
     }
+
+    fn tick_general(&mut self) {
+        if self.pending.is_none_or(|time| time.elapsed() < DEBOUNCE) {
+            if self.pending.is_none() && self.last_source_check.elapsed() >= SOURCE_POLL {
+                if let Some(index) = self.general.clone() {
+                    self.last_source_check = Instant::now();
+                    if !self.launch(TaskKind::CheckSource, move |cancel| {
+                        Reply::SourceChecked(index.verify(&cancel))
+                    }) {
+                        self.invalidate_live();
+                    }
+                }
+            }
+            return;
+        }
+        self.pending = None;
+        let request = self.request();
+        if request.is_empty() {
+            set_text(self.status, &self.scan_status());
+            return;
+        }
+        if request.validate().is_err() {
+            set_text(self.status, text::QUERY_INVALID);
+            return;
+        }
+        let Some(index) = self.general.clone() else {
+            self.start_general();
+            return;
+        };
+        self.launch(TaskKind::Search, move |cancel| {
+            let outcome = index.search(&request, &cancel);
+            Reply::GeneralSearch(request, outcome)
+        });
+    }
 }
 
 unsafe extern "system" fn window_proc(
@@ -766,8 +1089,6 @@ unsafe extern "system" fn window_proc(
                 let surface = message != nt::WM_CTLCOLORSTATIC
                     || control == view.root
                     || control == view.query
-                    || control == view.source_mode.0
-                    || control == view.cache_mode.0
                     || control == view.kind_filter.0
                     || control == view.case_filter.0
                     || view.appearance.is_input(control);
@@ -895,7 +1216,7 @@ pub fn run() {
         ShowWindow(hwnd, 5);
         VIEW.with(|cell| {
             if let Some(view) = cell.borrow().as_ref() {
-                SetFocus(view.root);
+                SetFocus(view.query);
             }
         });
         let mut msg: Msg = std::mem::zeroed();
@@ -946,14 +1267,17 @@ mod tests {
             let mut view = View::new(hwnd, instance, Preferences::default());
             if let Some(view) = view.as_mut() {
                 view.layout(780, 600);
-                assert_eq!(view.source_mode.selected(), Some(0));
-                view.source_mode.select(1);
-                assert_eq!(view.source_mode.selected(), Some(1));
-                view.source_mode.select(0);
-                assert_eq!(view.cache_mode.selected(), Some(0));
-                view.cache_mode.select(2);
-                assert_eq!(view.cache_mode.selected(), Some(2));
-                view.cache_mode.select(0);
+                view.menu.assert_layout();
+                assert!(view.general_mode());
+                assert!(!view.appearance.settings_visible());
+                assert_eq!(IsWindowEnabled(view.query), 1);
+                assert!(!view.allow_network);
+                assert_eq!(view.cache_mode, 0);
+                assert!(view.menu.theme_checked(menu::THEME_BASE));
+                view.command(menu::THEME_SETTINGS);
+                assert!(view.appearance.settings_visible());
+                view.command(menu::THEME_SETTINGS);
+                assert!(!view.appearance.settings_visible());
                 assert_eq!(view.kind_filter.selected(), Some(0));
                 assert_eq!(view.case_filter.selected(), Some(0));
                 view.kind_filter.select(1);
@@ -963,7 +1287,8 @@ mod tests {
                 assert!(add_result(view.results, &PathBuf::from("fixture.txt")));
                 use turkuaz_desktop_search::theme::Selection;
                 for selection in Selection::ALL {
-                    view.appearance.preview(selection);
+                    view.command(menu::THEME_BASE + selection.index());
+                    assert!(view.menu.theme_checked(menu::THEME_BASE + selection.index()));
                     assert_eq!(get_text(view.query), "Çözüm");
                     assert_eq!(view.kind_filter.selected(), Some(1));
                     assert_eq!(view.case_filter.selected(), Some(1));
@@ -1043,7 +1368,7 @@ mod tests {
                     .search_request(&request, &cancel);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
-                view.command(SOURCE_MODE | (CBN_SELCHANGE << 16));
+                view.command(menu::NETWORK);
                 assert!(view.index.is_none());
                 view.invalidate_live();
                 assert!(view.index.is_none());

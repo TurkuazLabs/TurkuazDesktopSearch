@@ -49,6 +49,15 @@ pub struct Msg {
 }
 
 #[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct Rect {
+    pub left: i32,
+    pub top: i32,
+    pub right: i32,
+    pub bottom: i32,
+}
+
+#[repr(C)]
 pub struct MinMaxInfo {
     pub reserved: Point,
     pub max_size: Point,
@@ -115,6 +124,8 @@ extern "system" {
     pub fn IsWindowEnabled(hwnd: Hwnd) -> i32;
     pub fn SetFocus(hwnd: Hwnd) -> Hwnd;
     pub fn SetTimer(hwnd: Hwnd, id: usize, milliseconds: u32, callback: *const c_void) -> usize;
+    pub fn PostMessageW(hwnd: Hwnd, message: u32, wparam: usize, lparam: isize) -> i32;
+    pub fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     pub fn MessageBoxW(hwnd: Hwnd, text: *const u16, title: *const u16, kind: u32) -> i32;
 }
 
@@ -123,6 +134,7 @@ extern "system" {
     pub fn GetModuleHandleW(name: *const u16) -> Handle;
     fn GetCurrentProcess() -> Handle;
     fn CloseHandle(handle: Handle) -> i32;
+    fn GetLogicalDrives() -> u32;
     fn GetDriveTypeW(root: *const u16) -> u32;
 }
 
@@ -194,6 +206,22 @@ pub fn disk_drive_type(path: &Path) -> Option<u32> {
     let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
     // SAFETY: root is a null-terminated drive root.
     Some(unsafe { GetDriveTypeW(root.as_ptr()) })
+}
+
+/// Enumerate only ordinary, mounted fixed drive letters. No network,
+/// removable or optical media are queried by the default general mode.
+pub fn fixed_roots() -> Option<Vec<std::path::PathBuf>> {
+    // SAFETY: No pointers or caller-owned state in this system call.
+    let mask = unsafe { GetLogicalDrives() };
+    if mask == 0 {
+        return None;
+    }
+    let roots = (0..26)
+        .filter(|&bit| mask & (1 << bit) != 0)
+        .map(|bit| std::path::PathBuf::from(format!("{}:\\", char::from(b'A' + bit as u8))))
+        .filter(|root| fixed_drive(root))
+        .collect();
+    Some(roots)
 }
 
 pub fn fixed_drive(path: &Path) -> bool {

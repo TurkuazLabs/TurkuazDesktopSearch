@@ -64,6 +64,11 @@ impl SearchRequest {
         }
     }
 
+    /// Validate the request before scheduling an expensive initial scan.
+    pub fn validate(&self) -> Result<(), SearchError> {
+        self.compile().map(|_| ())
+    }
+
     pub(crate) fn compile(&self) -> Result<(NameQuery, EntryFilter), SearchError> {
         if self.text.encode_utf16().count() > MAX_QUERY_UNITS {
             return Err(SearchError::InvalidQuery);

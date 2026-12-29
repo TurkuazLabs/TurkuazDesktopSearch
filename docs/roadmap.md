@@ -21,5 +21,6 @@ Bagimli Oldugu Katman: Documentation
 | P0.08 | Optional non-NTFS and network folders | Candidate: scoped removable/optical and explicitly permitted mapped/UNC network folders, memory-only external sessions with identity checks; physical FAT/exFAT/SMB acceptance pending |
 | P0.09 | Security, Windows runtime and performance acceptance | Candidate: root-first metadata checks, all-session native identity, bound cache directory, native worker/list smoke and filesystem timing fixture, locked dependency isolation gate; normal-user physical-device and distribution acceptance pending |
 | P0.10 | Installer/portable test packaging | Portable QA packager and CI artifact contract implemented; exact CI, normal-user device acceptance and TurkuazInstaller validation pending |
+| P0.11 | Default general search, optional folder selector and native menus | Candidate: memory-only mounted fixed-drive catalogue, bounded coverage, native folder picker and menu-based settings; exact CI and physical-device acceptance pending |
 
 Content search and optional local semantic search are later modules, not required dependencies of file-name search. No release is authorized by this document.

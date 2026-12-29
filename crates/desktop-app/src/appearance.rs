@@ -78,6 +78,7 @@ pub struct Appearance {
     last_refresh: Option<Instant>,
     error: Option<&'static str>,
     info_text: String,
+    settings_visible: bool,
 }
 
 impl Appearance {
@@ -161,9 +162,11 @@ impl Appearance {
             last_refresh: None,
             error: None,
             info_text: String::new(),
+            settings_visible: false,
         };
         view.sync_controls();
         view.refresh(true);
+        view.set_settings_visible(false);
         Some(view)
     }
 
@@ -194,7 +197,7 @@ impl Appearance {
     }
 
     fn persist(&mut self) {
-        self.error = if nt::save_preferences(self.preferences) {
+        self.error = if cfg!(test) || nt::save_preferences(self.preferences) {
             None
         } else {
             Some(text::THEME_SAVE_ERROR)
@@ -202,19 +205,73 @@ impl Appearance {
         self.refresh(true);
     }
 
+    pub fn selection(&self) -> usize {
+        self.preferences.selection.index()
+    }
+
+    pub fn method_index(&self) -> usize {
+        self.preferences.method.index()
+    }
+
+    pub fn settings_visible(&self) -> bool {
+        self.settings_visible
+    }
+
+    pub fn set_settings_visible(&mut self, visible: bool) {
+        self.settings_visible = visible;
+        // SAFETY: All controls belong to the current native window. Hidden
+        // settings are removed from the ordinary search/tab workspace.
+        unsafe {
+            for control in [
+                self.choice_label,
+                self.choice.0,
+                self.method_label,
+                self.method.0,
+                self.light_label,
+                self.light,
+                self.dark_label,
+                self.dark,
+                self.apply,
+                self.reset,
+                self.info,
+            ] {
+                ShowWindow(control, if visible { 8 } else { 0 });
+            }
+        }
+    }
+
+    pub fn select_theme(&mut self, index: usize) {
+        if let Some(selection) = Selection::ALL.get(index) {
+            self.preferences.selection = *selection;
+            self.choice.select(index);
+            self.persist();
+        }
+    }
+
+    pub fn select_method(&mut self, index: usize) {
+        if let Some(method) = AutoMethod::ALL.get(index) {
+            self.preferences.method = *method;
+            self.method.select(index);
+            self.persist();
+        }
+    }
+
+    pub fn reset_preferences(&mut self) {
+        self.preferences = Preferences::default();
+        self.sync_controls();
+        self.persist();
+    }
+
     pub fn command(&mut self, id: usize, notification: usize) -> bool {
         match (id, notification) {
             (THEME_CHOICE, CBN_SELCHANGE) => {
-                if let Some(selection) = self.choice.selected().and_then(|i| Selection::ALL.get(i))
-                {
-                    self.preferences.selection = *selection;
-                    self.persist();
+                if let Some(index) = self.choice.selected() {
+                    self.select_theme(index);
                 }
             }
             (METHOD_CHOICE, CBN_SELCHANGE) => {
-                if let Some(method) = self.method.selected().and_then(|i| AutoMethod::ALL.get(i)) {
-                    self.preferences.method = *method;
-                    self.persist();
+                if let Some(index) = self.method.selected() {
+                    self.select_method(index);
                 }
             }
             (APPLY, 0) => {
@@ -232,9 +289,7 @@ impl Appearance {
                 }
             }
             (RESET, 0) => {
-                self.preferences = Preferences::default();
-                self.sync_controls();
-                self.persist();
+                self.reset_preferences();
             }
             _ => return false,
         }
@@ -299,11 +354,4 @@ impl Appearance {
         }
     }
 
-    #[cfg(test)]
-    pub fn preview(&mut self, selection: Selection) {
-        self.preferences.selection = selection;
-        self.sync_controls();
-        self.refresh(true);
-        assert_eq!(self.choice.selected(), Some(selection.index()));
-    }
 }

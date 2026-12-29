@@ -6,7 +6,7 @@
 // Aciklama: P0.05b Windows tema adaptoru.
 // Bagimli Oldugu Katman: Windows API
 
-use crate::native::{get_text, wide, Handle, Hwnd};
+use crate::native::{get_text, wide, GetClientRect, Handle, Hwnd, Rect};
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use turkuaz_desktop_search::theme::{Minute, Palette, Preferences, SystemTheme, Theme};
@@ -25,15 +25,6 @@ pub const WM_CTLCOLOREDIT: u32 = 0x0133;
 pub const WM_CTLCOLORLISTBOX: u32 = 0x0134;
 pub const WM_CTLCOLORSTATIC: u32 = 0x0138;
 pub const BS_OWNERDRAW: u32 = 0x000b;
-
-#[repr(C)]
-#[derive(Clone, Copy)]
-struct Rect {
-    left: i32,
-    top: i32,
-    right: i32,
-    bottom: i32,
-}
 
 #[repr(C)]
 struct DrawItem {
@@ -88,7 +79,6 @@ extern "system" {
     fn SystemParametersInfoW(action: u32, param: u32, data: *mut c_void, flags: u32) -> i32;
     fn GetSysColor(index: i32) -> u32;
     fn GetSysColorBrush(index: i32) -> Handle;
-    fn GetClientRect(hwnd: Hwnd, rect: *mut Rect) -> i32;
     fn FillRect(dc: Handle, rect: *const Rect, brush: Handle) -> i32;
     fn FrameRect(dc: Handle, rect: *const Rect, brush: Handle) -> i32;
     fn DrawFocusRect(dc: Handle, rect: *const Rect) -> i32;

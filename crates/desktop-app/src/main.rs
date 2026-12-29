@@ -13,6 +13,10 @@ mod appearance;
 #[cfg(windows)]
 mod cache_store;
 #[cfg(windows)]
+mod general;
+#[cfg(windows)]
+mod menu;
+#[cfg(windows)]
 mod native;
 #[cfg(windows)]
 mod native_theme;

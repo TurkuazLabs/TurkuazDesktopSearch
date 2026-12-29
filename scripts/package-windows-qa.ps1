@@ -137,16 +137,20 @@ QA-TEST-ONLY / İMZASIZ TEST PAKETİ
 1. ZIP içeriğini yeni bir klasöre çıkarın.
 2. turkuaz-desktop-search.exe dosyasını normal kullanıcı olarak açın.
    Yönetici olarak çalıştırmayın. Windows güvenlik uyarılarını atlamayın.
-3. Mutlak klasör yolunu girin, Tara düğmesine basın, dosya adını arayın.
-   Örnek: rapor ext:pdf veya *.xlsx
+3. Doğrudan dosya adını yazın. İlk genel aramada erişilebilir yerel sabit
+   diskler sınırlı olarak dizinlenir; ilerleme gösterilir. Yeni dosyalar
+   için Yenile / Tara kullanın. Örnek: rapor ext:pdf veya *.xlsx
+   Klasör seç… ile isteğe bağlı olarak arama alanını daraltın.
+   Görünüm menüsünden tema, Araçlar menüsünden klasör ayarlarını seçin.
 4. Varsayılan indeks bellektedir. İsteğe bağlı şifreli önbellek ve
    görünüm ayarları mevcut kullanıcıya ait uygulama verileri kullanabilir.
-   Önbelleği uygulamadaki kaldırma seçeneğiyle kaldırabilirsiniz.
+   Klasör önbelleğini Araçlar menüsünden kaldırabilirsiniz.
 5. Uygulamayı kapatıp yalnızca çıkardığınız klasörü kaldırabilirsiniz.
    Bu işlem kullanıcı profili ayarlarını otomatik olarak silmez.
 
-Bu sürüm seçilen klasörü arar; yönetici erişimi, hizmet, tam disk NTFS
-indeksleme, otomatik kurulum veya güncelleme içermez.
+Bu sürüm genel yerel disk adaylarını veya seçilen klasörü arar; kapsam
+sınırlı olabilir, genel indeks yalnız bellektedir. Yönetici erişimi, hizmet,
+ham tam disk NTFS indeksleme, otomatik kurulum veya güncelleme içermez.
 İnteraktif normal kullanıcı kabul testi henüz yapılmadı.
 Ağ klasörleri açık izin gerektirir; dış kaynaklar elle yenilenir.
 Büyük klasörler ve eski önbellekler eksik sonuç verebilir.

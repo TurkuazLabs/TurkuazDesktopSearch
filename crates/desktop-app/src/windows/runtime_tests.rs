@@ -128,7 +128,7 @@ fn exercise(class_name: &str, files: usize) {
     fs::write(root.join("Çözüm.pdf"), b"fixture").unwrap();
 
     let (_window, mut view) = hidden_window(class_name);
-    assert_eq!(view.cache_mode.selected(), Some(0));
+    assert_eq!(view.cache_mode, 0);
     set_text(view.root, &root.to_string_lossy());
 
     let start = Instant::now();
@@ -185,4 +185,75 @@ fn native_worker_pipeline_smoke() {
 #[ignore = "explicit filesystem and native control performance fixture"]
 fn benchmark_native_worker_pipeline() {
     exercise("TdsRuntimeBenchmarkFixture", 2048);
+}
+
+
+#[test]
+fn general_default_query_uses_multiple_roots_and_scope_menu() {
+    let fixture = Fixture::new();
+    let one = fixture.0.join("first root");
+    let two = fixture.0.join("second root");
+    fs::create_dir(&one).unwrap();
+    fs::create_dir(&two).unwrap();
+    fs::write(one.join("rapor.txt"), b"fixture").unwrap();
+    fs::write(two.join("rapor.pdf"), b"fixture").unwrap();
+
+    let (_window, mut view) = hidden_window("TdsGeneralSmokeFixture");
+    view.general_fixture_roots = Some(vec![one.clone(), two.clone()]);
+    assert!(view.general_mode());
+    assert!(view.general.is_none());
+    assert!(view.task.is_none());
+    set_text(view.query, "rapor");
+    view.query_changed();
+    wait_until(&mut view, |v| {
+        v.general.is_some() && v.task.is_none() && v.pending.is_none()
+    });
+    assert_eq!(rows(&view), 2);
+    assert_eq!(view.general.as_ref().unwrap().indexed(), 2);
+
+    set_text(view.query, "rapor ext:pdf");
+    view.query_changed();
+    wait_until(&mut view, |v| v.task.is_none() && v.pending.is_none());
+    assert_eq!(rows(&view), 1);
+
+    // Settings are reachable through the native menu without modifying the
+    // process-wide test preferences or discarding the current query/results.
+    view.command(menu::THEME_BASE + 2);
+    assert!(view.menu.theme_checked(menu::THEME_BASE + 2));
+    assert_eq!(get_text(view.query), "rapor ext:pdf");
+    assert_eq!(rows(&view), 1);
+
+    // Switch to a selected folder through the same root-change/start path
+    // used by the native folder chooser. Old general results disappear.
+    set_text(view.root, &one.to_string_lossy());
+    view.root_changed();
+    assert!(view.general.is_none());
+    assert_eq!(rows(&view), 0);
+    view.start();
+    wait_until(&mut view, |v| {
+        v.index.is_some() && v.task.is_none() && v.pending.is_none()
+    });
+    assert_eq!(rows(&view), 0);
+    view.command(menu::GENERAL);
+    wait_until(&mut view, |v| {
+        v.general.is_some() && v.task.is_none() && v.pending.is_none()
+    });
+    assert!(view.general_mode());
+    assert_eq!(rows(&view), 1);
+
+    // Deleted files are rechecked before display; no raw index disclosure.
+    fs::remove_file(two.join("rapor.pdf")).unwrap();
+    view.query_changed();
+    wait_until(&mut view, |v| v.task.is_none() && v.pending.is_none());
+    assert_eq!(rows(&view), 0);
+
+    // A mounted-scope identity change invalidates the whole general session.
+    let old = fixture.0.join("old");
+    fs::rename(&two, old).unwrap();
+    fs::create_dir(&two).unwrap();
+    view.last_source_check = Instant::now() - SOURCE_POLL;
+    wait_until(&mut view, |v| v.general.is_none() && v.task.is_none());
+    assert!(view.live_gap);
+    assert_eq!(rows(&view), 0);
+    println!("TDS_GENERAL_MENU=PASS injected_fixed_roots=2");
 }
