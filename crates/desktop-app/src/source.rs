@@ -8,11 +8,13 @@
 
 use crate::{cache_store, native::disk_drive_type};
 use std::ffi::c_void;
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, Metadata, OpenOptions};
 use std::os::windows::{fs::MetadataExt, fs::OpenOptionsExt, io::AsRawHandle};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use turkuaz_desktop_search::{root_shape, RootShape, ScanError, SnapshotBinding};
+use turkuaz_desktop_search::{
+    plain_path_metadata, root_shape, RootShape, ScanError, SnapshotBinding,
+};
 
 const DRIVE_REMOVABLE: u32 = 2;
 const DRIVE_FIXED: u32 = 3;
@@ -88,14 +90,12 @@ enum Identity {
     Legacy { volume: u32, file: u64 },
 }
 
-fn plain_directory(metadata: &fs::Metadata) -> bool {
+fn plain_directory(metadata: &Metadata) -> bool {
     metadata.is_dir() && metadata.file_attributes() & REPARSE == 0
 }
 
 fn plain_chain(root: &Path) -> bool {
-    root.ancestors()
-        .filter(|path| path.has_root())
-        .all(|path| fs::symlink_metadata(path).is_ok_and(|metadata| plain_directory(&metadata)))
+    plain_path_metadata(root).is_ok_and(|metadata| plain_directory(&metadata))
 }
 
 fn identity(handle: &File) -> Result<Identity, ScanError> {
@@ -142,7 +142,7 @@ fn root_identity(root: &Path) -> Result<Identity, ScanError> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SourceSession {
     pub kind: SourceKind,
-    identity: Option<Identity>,
+    identity: Identity,
     allow_network: bool,
 }
 
@@ -152,11 +152,7 @@ impl SourceSession {
             return Err(ScanError::Cancelled);
         }
         let kind = classify(root, allow_network)?;
-        let identity = if kind == SourceKind::Fixed {
-            None
-        } else {
-            Some(root_identity(root)?)
-        };
+        let identity = root_identity(root)?;
         let session = Self {
             kind,
             identity,
@@ -179,9 +175,7 @@ impl SourceSession {
             return Err(ScanError::Cancelled);
         }
         if classify(root, self.allow_network)? != self.kind
-            || self
-                .identity
-                .is_some_and(|id| root_identity(root).ok() != Some(id))
+            || root_identity(root).ok() != Some(self.identity)
         {
             return Err(ScanError::UnreadableRoot);
         }
@@ -195,6 +189,7 @@ impl SourceSession {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
 
     #[test]
     fn drive_policy_rejects_unknown_and_requires_network_opt_in() {
@@ -229,7 +224,7 @@ mod tests {
         ] {
             let source = SourceSession {
                 kind,
-                identity: None,
+                identity: Identity::Legacy { volume: 1, file: 1 },
                 allow_network: true,
             };
             assert_eq!(source.transient_only(), kind != SourceKind::Fixed);
@@ -237,16 +232,12 @@ mod tests {
     }
 
     #[test]
-    fn external_identity_rejects_replaced_root_and_cancellation() {
+    fn fixed_session_rejects_replaced_root_and_cancellation() {
         let root = std::env::temp_dir().join(format!("tds-source-fixture-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
-        let first = root_identity(&root).unwrap();
-        let session = SourceSession {
-            kind: classify(&root, false).unwrap(),
-            identity: Some(first),
-            allow_network: false,
-        };
         let cancel = AtomicBool::new(false);
+        let session = SourceSession::open(&root, false, &cancel).unwrap();
+        assert_eq!(session.kind, SourceKind::Fixed);
         assert!(session.verify(&root, &cancel).is_ok());
         let moved = root.with_extension("old");
         fs::rename(&root, &moved).unwrap();

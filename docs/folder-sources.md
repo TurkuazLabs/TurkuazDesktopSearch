@@ -13,14 +13,14 @@ The native desktop app retains one explicit selected-folder scope. It does not e
 
 | Windows-reported source | Policy |
 | --- | --- |
-| Fixed drive (NTFS or other filesystem) | Existing normal-user bounded folder scanner; native ID support required for encrypted cache and live watcher |
+| Fixed drive (NTFS or other filesystem) | Existing normal-user bounded folder scanner; session identity required; full native ID required for encrypted cache and live watcher |
 | Removable or optical | Memory only, explicit scan/refresh; directory identity required |
 | Network (mapped or ordinary UNC) | Explicit opt-in, memory only, explicit scan/refresh; directory identity required |
 | Unknown, invalid, RAM disk, device/verbatim paths, special IPC shares | Rejected |
 
 A USB drive can report itself as fixed; the policy uses the operating system drive classification, not the physical bus. See [GetDriveTypeW](https://learn.microsoft.com/windows/win32/api/fileapi/nf-fileapi-getdrivetypew). Nonfixed scans never call the cache store or watcher even if the user selected a saved-cache mode. Unavailable full native identity falls back to nonzero legacy volume/file identity for the current session only. If neither is available, the scope is rejected. This may limit certain removable or SMB filesystems or share roots. No snapshot format change. The library's default scan still denies UNC, and its snapshot codec denies UNC scopes.
 
-The worker verifies external source type and identity around scan/search and at idle (nominal two seconds). Any failed check clears the catalogue and displayed rows and requires explicit scan. A slow idle check invalidates the catalogue after eight seconds from launch; it cannot force the OS to cancel an in-flight call. The interface remains responsive, but another scan must wait for the cooperative worker to finish. No automatic reconnect, write, indexing outside the selected root, or new file-content search. Changes to files can be missed until manual refresh. No atomic path/ACL protection or guaranteed unique cross-server identity; OS-reported identity is best effort. A changed path or media can race a check. Existing reparse, canonical scope, depth, entry, candidate and result budgets remain.
+P0.09 verifies source type and identity for all admitted roots around scan/search. When no watcher is available, including fixed drives, the worker checks at idle (nominal two seconds). Full native ID or legacy identity is mandatory for every desktop session; identity-less roots fail closed. Any failed check clears the catalogue and displayed rows and requires explicit scan. A slow idle check invalidates the catalogue after eight seconds from launch; it cannot force the OS to cancel an in-flight call. The interface remains responsive, but another scan must wait for the cooperative worker to finish. No automatic reconnect, write, indexing outside the selected root, or new file-content search. Changes to files can be missed until manual refresh. No atomic path/ACL protection or guaranteed unique cross-server identity; OS-reported identity is best effort. A changed path or media can race a check. Existing reparse, canonical scope, depth, entry, candidate and result budgets remain.
 
 ## Acceptance protocol
 

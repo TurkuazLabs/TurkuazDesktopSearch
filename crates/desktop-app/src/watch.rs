@@ -328,6 +328,7 @@ pub fn scan(
         });
     }
     let watcher = Watcher::start(root, cancel).ok();
+    source.verify(root, cancel)?;
     let outcome = cache_store::scan(root, mode, cancel)?;
     if watcher.as_ref().is_some_and(|watch| {
         cache_store::root_binding(root).ok() != Some(watch.binding())
@@ -348,21 +349,18 @@ pub fn scan(
 pub fn search(
     index: &FolderIndex,
     binding: Option<SnapshotBinding>,
-    source: Option<SourceSession>,
+    source: SourceSession,
     request: &SearchRequest,
     cancel: &AtomicBool,
 ) -> Result<ScopedSearchResults, SearchError> {
     let verify = || {
-        if let Some(source) = source {
-            source.verify(index.root(), cancel).map_err(|error| {
-                if error == ScanError::Cancelled {
-                    SearchError::Cancelled
-                } else {
-                    SearchError::Unavailable
-                }
-            })?;
-        }
-        Ok(())
+        source.verify(index.root(), cancel).map_err(|error| {
+            if error == ScanError::Cancelled {
+                SearchError::Cancelled
+            } else {
+                SearchError::Unavailable
+            }
+        })
     };
     verify()?;
     let results = cache_store::search(index, binding, request, cancel)?;

@@ -124,12 +124,39 @@ fn normal_root(root: &Path) -> bool {
     root_shape(root).is_some()
 }
 
-// Reject links/reparse points on every component, including the selected root.
-// Paths are checked again during disclosure; this is not an atomic handle walk.
+/// Inspect ordinary ancestors before the leaf, stopping at the first failure.
+/// The caller must separately admit the selected source and canonical scope.
+// @dev-id TDS-FOLDER-003
+// @purpose Refuse to inspect a known redirected descendant through a link.
+// @reason Leaf-first checks can touch an unintended target before rejecting it.
+// @contract Best-effort path checks, not an atomic handle-relative walk.
+pub fn plain_path_metadata(path: &Path) -> std::io::Result<Metadata> {
+    use std::io::{Error, ErrorKind};
+    if !path.is_absolute()
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
+    {
+        return Err(Error::from(ErrorKind::InvalidInput));
+    }
+    let ancestors: Vec<_> = path.ancestors().filter(|p| p.has_root()).collect();
+    for ancestor in ancestors.into_iter().rev() {
+        let metadata = fs::symlink_metadata(ancestor)?;
+        if is_reparse(&metadata) {
+            return Err(Error::from(ErrorKind::PermissionDenied));
+        }
+        if ancestor == path {
+            return Ok(metadata);
+        }
+        if !metadata.is_dir() {
+            return Err(Error::from(ErrorKind::InvalidInput));
+        }
+    }
+    Err(Error::from(ErrorKind::InvalidInput))
+}
+
 fn no_reparse(path: &Path) -> bool {
-    path.ancestors()
-        .filter(|p| p.has_root())
-        .all(|p| fs::symlink_metadata(p).is_ok_and(|metadata| !is_reparse(&metadata)))
+    plain_path_metadata(path).is_ok()
 }
 
 fn within(path: &Path, root: &Path) -> bool {
@@ -201,11 +228,11 @@ impl FolderIndex {
                 continue;
             };
             let path = entry.path();
-            let Ok(metadata) = fs::symlink_metadata(&path) else {
+            let Ok(metadata) = plain_path_metadata(&path) else {
                 stats.skipped += 1;
                 continue;
             };
-            if is_reparse(&metadata) || !no_reparse(&path) || !within(&path, &canonical_root) {
+            if !within(&path, &canonical_root) {
                 stats.skipped += 1;
                 continue;
             }
@@ -228,6 +255,12 @@ impl FolderIndex {
             if index.insert(path) {
                 stats.indexed += 1;
             }
+        }
+        if cancelled(cancel) {
+            return Err(ScanError::Cancelled);
+        }
+        if !no_reparse(root) || fs::canonicalize(root).ok().as_ref() != Some(&canonical_root) {
+            return Err(ScanError::UnreadableRoot);
         }
         if cancelled(cancel) {
             return Err(ScanError::Cancelled);
@@ -394,6 +427,30 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn plain_metadata_checks_root_and_regular_leaf() {
+        let fixture = Fixture::new();
+        let file = fixture.0.join("fixture.txt");
+        fs::write(&file, b"fixture").unwrap();
+        assert!(plain_path_metadata(&fixture.0).unwrap().is_dir());
+        assert!(plain_path_metadata(&file).unwrap().is_file());
+        assert!(plain_path_metadata(&file.join("child")).is_err());
+        assert!(plain_path_metadata(Path::new("relative")).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn redirected_missing_descendant_is_rejected_at_ancestor() {
+        let fixture = Fixture::new();
+        let outside = Fixture::new();
+        let link = fixture.0.join("linked");
+        std::os::unix::fs::symlink(&outside.0, &link).unwrap();
+        // A leaf-first metadata probe reports NotFound on this missing leaf.
+        // The ordinary-ancestor check must reject the link itself first.
+        let error = plain_path_metadata(&link.join("missing.txt")).unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::PermissionDenied);
     }
 
     #[test]

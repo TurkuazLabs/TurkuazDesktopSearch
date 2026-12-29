@@ -32,6 +32,35 @@ jobs:
           persist-credentials: false
       - name: Validate toolchain
         run: rustup toolchain install 1.85.1 --profile minimal --component rustfmt --component clippy
+      - name: Dependency and desktop isolation contract
+        shell: pwsh
+        run: |
+          $raw = cargo +1.85.1 metadata --locked --offline --format-version 1
+          if ($LASTEXITCODE -ne 0) { throw 'Locked offline metadata failed.' }
+          $metadata = ($raw -join "`n") | ConvertFrom-Json
+          $packages = @($metadata.packages)
+          $names = ($packages.name | Sort-Object) -join ','
+          if ($names -ne 'turkuaz-desktop-search,turkuaz-ntfs-indexer,turkuaz-search-core') {
+            throw 'Unexpected package inventory.'
+          }
+          foreach ($package in $packages) {
+            if ($null -ne $package.source -or
+                $metadata.workspace_members -notcontains $package.id -or
+                $package.license -ne 'MPL-2.0') {
+              throw 'Unexpected package source, workspace membership or license.'
+            }
+          }
+          $desktop = $packages | Where-Object name -eq 'turkuaz-desktop-search'
+          $core = $packages | Where-Object name -eq 'turkuaz-search-core'
+          $desktopNode = $metadata.resolve.nodes | Where-Object id -eq $desktop.id
+          $coreNode = $metadata.resolve.nodes | Where-Object id -eq $core.id
+          if ($null -eq $desktopNode -or $null -eq $coreNode -or
+              @($desktopNode.dependencies).Count -ne 1 -or
+              $desktopNode.dependencies[0] -ne $core.id -or
+              @($coreNode.dependencies).Count -ne 0) {
+            throw 'Desktop dependency boundary changed.'
+          }
+          Write-Output 'TDS_DEPENDENCY_CONTRACT=PASS packages=3 external=0 desktop_raw_ntfs=0'
       - name: Format
         run: cargo +1.85.1 fmt --all -- --check
       - name: Clippy
@@ -50,3 +79,6 @@ jobs:
         run: cargo +1.85.1 test --release --locked -p turkuaz-desktop-search --lib snapshot::tests::benchmark_folder_snapshot -- --ignored --nocapture
       - name: Synthetic advanced filename query benchmark
         run: cargo +1.85.1 test --release --locked -p turkuaz-search-core --lib query::tests::benchmark_advanced_query -- --ignored --nocapture
+      - name: Native folder worker filesystem benchmark
+        if: runner.os == 'Windows'
+        run: cargo +1.85.1 test --release --locked -p turkuaz-desktop-search --bin turkuaz-desktop-search windows::runtime_tests::benchmark_native_worker_pipeline -- --ignored --exact --nocapture

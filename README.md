@@ -25,6 +25,8 @@ P0.07 adds advanced filename queries (e.g. `rapor 2026 ext:pdf,xlsx`, `*.pdf`, q
 
 P0.08 adds removable/optical folders and optional mapped/UNC network folders. For network paths explicitly select **Ağ erişimine izin ver** before scanning. Windows uses the current user's existing permissions. External-source sessions are memory-only, with manual refresh and best-effort source identity checks. Fixed disks retain the existing watcher/cache policy. See [folder sources](docs/folder-sources.md).
 
+P0.09 hardens ancestor traversal, session identity and cache-directory replacement checks. Windows CI exercises the real selected-folder worker through hidden native controls on generated temporary files and records scan/query timing. Normal-user interactive and physical-device tests remain separate. See [security and runtime acceptance](docs/security-runtime-acceptance.md).
+
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
 ## Developer checks

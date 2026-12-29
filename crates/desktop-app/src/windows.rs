@@ -696,11 +696,11 @@ impl View {
             return;
         }
         if self.pending.is_none_or(|time| time.elapsed() < DEBOUNCE) {
-            if self.pending.is_none() && self.last_source_check.elapsed() >= SOURCE_POLL {
-                if let (Some(source), Some(index)) = (
-                    self.source.filter(|source| source.transient_only()),
-                    self.index.clone(),
-                ) {
+            if self.pending.is_none()
+                && self.watcher.is_none()
+                && self.last_source_check.elapsed() >= SOURCE_POLL
+            {
+                if let (Some(source), Some(index)) = (self.source, self.index.clone()) {
                     self.last_source_check = Instant::now();
                     if !self.launch(TaskKind::CheckSource, move |cancel| {
                         Reply::SourceChecked(source.verify(index.root(), &cancel))
@@ -724,7 +724,10 @@ impl View {
             return;
         }
         let binding = self.cache_binding;
-        let source = self.source;
+        let Some(source) = self.source else {
+            self.invalidate_live();
+            return;
+        };
         self.launch(TaskKind::Search, move |cancel| {
             let outcome = watch::search(&index, binding, source, &request, &cancel);
             Reply::Search(request, outcome)
@@ -1052,3 +1055,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod runtime_tests;

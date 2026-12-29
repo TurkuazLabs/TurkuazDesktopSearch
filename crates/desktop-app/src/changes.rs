@@ -150,26 +150,28 @@ fn locate(
     path: &Path,
     cancel: &AtomicBool,
 ) -> ChangeResult<(PathBuf, Option<PathBuf>)> {
-    let mut parent = path.parent().ok_or(ChangeError::RefreshRequired)?;
-    loop {
+    let requested_parent = path.parent().ok_or(ChangeError::RefreshRequired)?;
+    let relative_parent = requested_parent
+        .strip_prefix(&index.root)
+        .map_err(|_| ChangeError::RefreshRequired)?;
+    if !no_reparse(&index.root) {
+        return Err(ChangeError::RefreshRequired);
+    }
+    // Walk downward, stopping before a missing or redirected intermediate.
+    let mut parent = index.root.clone();
+    for part in relative_parent.components() {
         check(cancel)?;
-        if !parent.starts_with(&index.root) {
-            return Err(ChangeError::RefreshRequired);
-        }
-        match fs::symlink_metadata(parent) {
-            Ok(metadata) if metadata.is_dir() && !is_reparse(&metadata) => break,
-            Ok(_) => {}
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        let child = parent.join(part.as_os_str());
+        match fs::symlink_metadata(&child) {
+            Ok(metadata) if metadata.is_dir() && !is_reparse(&metadata) => parent = child,
+            Ok(_) => break,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => break,
             Err(error) => return Err(io_error(error)),
         }
-        if parent == index.root {
-            return Err(ChangeError::RefreshRequired);
-        }
-        parent = parent.parent().ok_or(ChangeError::RefreshRequired)?;
     }
-    let actual_parent = canonical(index, parent)?;
+    let actual_parent = canonical(index, &parent)?;
     let name = path
-        .strip_prefix(parent)
+        .strip_prefix(&parent)
         .map_err(|_| ChangeError::RefreshRequired)?
         .components()
         .next()
@@ -215,6 +217,9 @@ impl Work<'_> {
             }
             self.visited += 1;
             let path = entry.map_err(io_error)?.path();
+            if !no_reparse(parent) {
+                return Err(ChangeError::RefreshRequired);
+            }
             let metadata = match fs::symlink_metadata(&path) {
                 Ok(value) => value,
                 Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
@@ -223,7 +228,7 @@ impl Work<'_> {
             if is_reparse(&metadata) || (!metadata.is_dir() && !metadata.is_file()) {
                 continue;
             }
-            if !no_reparse(&path) || !super::within(&path, &self.index.canonical_root) {
+            if !super::within(&path, &self.index.canonical_root) {
                 return Err(ChangeError::RefreshRequired);
             }
             let depth = path

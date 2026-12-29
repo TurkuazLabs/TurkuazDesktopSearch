@@ -56,9 +56,7 @@ fn user_dpapi_roundtrip_and_invalid_ciphertext() {
 fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
     let fixture = Fixture::new();
     let storage = Fixture::new();
-    let store = Store {
-        directory: storage.0.clone(),
-    };
+    let store = Store::at(storage.0.clone()).unwrap();
     let cancel = AtomicBool::new(false);
     let first = fixture.0.join("Çözüm.txt");
     fs::write(&first, b"fixture").unwrap();
@@ -127,9 +125,7 @@ fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
 #[test]
 fn refuses_nonregular_cache_target_and_does_not_delete_it() {
     let fixture = Fixture::new();
-    let store = Store {
-        directory: fixture.0.clone(),
-    };
+    let store = Store::at(fixture.0.clone()).unwrap();
     let target = fixture.0.join(CACHE_FILE);
     fs::create_dir(&target).unwrap();
     let cancel = AtomicBool::new(false);
@@ -151,4 +147,24 @@ fn known_folder_probe_and_opt_in_modes() {
     }
     assert_eq!(CacheMode::from_selection(Some(1)), CacheMode::LoadOrBuild);
     assert_eq!(CacheMode::from_selection(Some(2)), CacheMode::Refresh);
+}
+
+#[test]
+fn cache_store_refuses_directory_replacement_before_io() {
+    let fixture = Fixture::new();
+    let selected = fixture.0.join("cache");
+    fs::create_dir(&selected).unwrap();
+    let store = Store::at(selected.clone()).unwrap();
+    let cancel = AtomicBool::new(false);
+    let ciphertext = protect(b"fixture".to_vec()).unwrap();
+    store.write(&ciphertext, &cancel).unwrap();
+    fs::rename(&selected, fixture.0.join("old")).unwrap();
+    fs::create_dir(&selected).unwrap();
+    let sentinel = selected.join(CACHE_FILE);
+    fs::write(&sentinel, b"replacement").unwrap();
+    assert!(store.read(&cancel).is_err());
+    assert!(store.write(&ciphertext, &cancel).is_err());
+    assert!(store.remove(&cancel).is_err());
+    assert_eq!(fs::read(&sentinel).unwrap(), b"replacement");
+    assert_eq!(fs::read_dir(&selected).unwrap().count(), 1);
 }

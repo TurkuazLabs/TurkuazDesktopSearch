@@ -202,7 +202,9 @@ fn reparse_change_does_not_index_external_tree() {
     let cancel = AtomicBool::new(false);
     let index = FolderIndex::scan(&fixture.0, &cancel).unwrap();
     std::os::unix::fs::symlink(&outside.0, fixture.0.join("linked")).unwrap();
-    let updated = index.reconcile(&dirty(&["linked"]), &cancel).unwrap();
+    let updated = index
+        .reconcile(&dirty(&["linked", "linked\\missing\\external.txt"]), &cancel)
+        .unwrap();
     assert!(updated.search("external", &cancel).is_empty());
 }
 

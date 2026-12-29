@@ -13,12 +13,12 @@ use std::io::{Read, Write};
 use std::os::windows::ffi::OsStringExt;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use turkuaz_desktop_search::{
-    FolderIndex, ScanError, ScopedSearchResults, SearchError, SearchRequest, SnapshotBinding,
-    MAX_SNAPSHOT_BYTES,
+    plain_path_metadata, root_shape, FolderIndex, RootShape, ScanError, ScopedSearchResults,
+    SearchError, SearchRequest, SnapshotBinding, MAX_SNAPSHOT_BYTES,
 };
 
 const CACHE_FILE: &str = "folder-v1.dpapi";
@@ -304,14 +304,9 @@ fn plain(metadata: &Metadata) -> bool {
 }
 
 fn check_directory(path: &Path) -> CacheResult<()> {
-    if !path.is_absolute()
+    if root_shape(path) != Some(RootShape::Disk)
         || !fixed_drive(path)
-        || path
-            .components()
-            .any(|part| matches!(part, Component::ParentDir))
-        || !path.ancestors().filter(|p| p.has_root()).all(|p| {
-            fs::symlink_metadata(p).is_ok_and(|metadata| metadata.is_dir() && plain(&metadata))
-        })
+        || !plain_path_metadata(path).is_ok_and(|metadata| metadata.is_dir())
     {
         return Err(CacheError::Invalid);
     }
@@ -362,9 +357,26 @@ pub(crate) fn binding_for_handle(handle: &fs::File) -> CacheResult<SnapshotBindi
 
 struct Store {
     directory: PathBuf,
+    binding: SnapshotBinding,
 }
 
 impl Store {
+    fn at(directory: PathBuf) -> CacheResult<Self> {
+        let binding = root_binding(&directory)?;
+        Ok(Self { directory, binding })
+    }
+
+    // @dev-id TDS-CACHE-006
+    // @purpose Keep reads, writes and removals bound to the opened cache directory.
+    // @reason A same-name replacement must not redirect an existing Store operation.
+    // @contract Native identity rechecks, not an atomic path authorization boundary.
+    fn verify(&self) -> CacheResult<()> {
+        if root_binding(&self.directory)? != self.binding {
+            return Err(CacheError::Invalid);
+        }
+        Ok(())
+    }
+
     fn locate(create: bool) -> CacheResult<Option<Self>> {
         let mut directory = local_app_data()?;
         for component in [VENDOR_DIR, APP_DIR] {
@@ -387,11 +399,11 @@ impl Store {
             }
             check_directory(&directory)?;
         }
-        Ok(Some(Self { directory }))
+        Self::at(directory).map(Some)
     }
 
     fn target(&self) -> CacheResult<(PathBuf, bool)> {
-        check_directory(&self.directory)?;
+        self.verify()?;
         let path = self.directory.join(CACHE_FILE);
         match fs::symlink_metadata(&path) {
             Ok(metadata) if metadata.is_file() && plain(&metadata) => Ok((path, true)),
@@ -424,6 +436,7 @@ impl Store {
         if bytes.is_empty() || bytes.len() > MAX_CIPHER_BYTES {
             return Err(CacheError::Invalid);
         }
+        self.verify()?;
         check_cancel(cancel)?;
         Ok(Some(Encrypted(bytes)))
     }
@@ -446,16 +459,27 @@ impl Store {
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
+            .share_mode(0)
             .open(&temporary)
             .map_err(|_| CacheError::Unavailable)?;
-        let mut cleanup = TemporaryFile(Some(temporary));
+        let mut cleanup = TemporaryFile {
+            path: Some(temporary),
+            binding: self.binding,
+        };
         let written = file.write_all(&encrypted.0).and_then(|()| file.sync_all());
         drop(file);
         written.map_err(|_| CacheError::Unavailable)?;
         check_cancel(cancel)?;
         self.target()?;
-        fs::rename(cleanup.0.as_ref().unwrap(), target).map_err(|_| CacheError::Unavailable)?;
-        cleanup.0 = None;
+        let path = cleanup.path.as_ref().ok_or(CacheError::Invalid)?;
+        if !fs::symlink_metadata(path)
+            .is_ok_and(|metadata| metadata.is_file() && plain(&metadata))
+        {
+            return Err(CacheError::Invalid);
+        }
+        check_cancel(cancel)?;
+        fs::rename(path, target).map_err(|_| CacheError::Unavailable)?;
+        cleanup.path = None;
         Ok(())
     }
 
@@ -463,20 +487,25 @@ impl Store {
         check_cancel(cancel)?;
         let (path, exists) = self.target()?;
         if exists {
+            self.verify()?;
+            check_cancel(cancel)?;
             fs::remove_file(path).map_err(|_| CacheError::Unavailable)?;
         }
         Ok(())
     }
 }
 
-struct TemporaryFile(Option<PathBuf>);
+struct TemporaryFile {
+    path: Option<PathBuf>,
+    binding: SnapshotBinding,
+}
 
 impl Drop for TemporaryFile {
     fn drop(&mut self) {
-        if let Some(path) = &self.0 {
+        if let Some(path) = &self.path {
             if path
                 .parent()
-                .is_some_and(|parent| check_directory(parent).is_ok())
+                .is_some_and(|parent| root_binding(parent).ok() == Some(self.binding))
                 && fs::symlink_metadata(path)
                     .is_ok_and(|metadata| metadata.is_file() && plain(&metadata))
             {
