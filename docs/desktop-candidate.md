@@ -13,7 +13,7 @@ Bagimli Oldugu Katman: Documentation
 
 Windows 10/11 target, normal user token only. From the repository root, use
 `cargo run --locked -p turkuaz-desktop-search`. This is the sole application
-entrypoint. No installer, production persistent file index, keyboard shortcut registration,
+entrypoint. No installer, whole-volume persistent index, keyboard shortcut registration,
 startup scan or service. The version in the title comes from Cargo metadata.
 
 The native window contains a folder path, explicit scan/cancel controls,
@@ -85,9 +85,7 @@ No private standard document or runtime network lookup is required.
   A 200 ms query debounce limits work; the path-mode performance is not the
   compact NTFS synthetic benchmark.
 
-P0.06a implements a separate bounded folder snapshot codec and an explicit restore API.
-The current native window still performs its existing explicit scan; cache I/O,
-current-user encryption, native directory identity and refresh UX are pending.
+P0.06a implements a bounded folder snapshot codec. P0.06b adds optional current-user encrypted storage on the existing window, with three modes: memory only (default), use saved index or scan, and refresh from disk. Remove saved cache deletes only the application snapshot, not the in-memory index or searched files. Cached candidate counts are marked stale; new paths may be missing until refresh.
 See [folder snapshots](folder-snapshots.md).
 
 ## Acceptance matrix
@@ -97,6 +95,7 @@ See [folder snapshots](folder-snapshots.md).
 | Portable index, filtered-before-limit, cancellation, capacity and deleted result | Synthetic CI tests |
 | Symlink root and subtree | Unix synthetic CI test; Windows junction/reparse test pending |
 | Windows desktop executable | Windows build, ABI and hidden-window controls/synthetic folder result publication smoke test |
+| Current-user encrypted folder cache | Windows synthetic DPAPI, directory identity, encrypted file replacement/removal and opt-in controls tests; actual normal-user workflow and cross-login behavior pending |
 | Elevated/normal launch, folder scan, keyboard navigation and cancel | Windows interactive verification pending |
 | Native ACL revocation, reparse race, hard links, drive removal | NOT RUN |
 | Light/dark/Turkuaz/automatic, persistence | Resolver/contrast/encoding tests, isolated HKCU roundtrip and hidden native control preservation test; interactive rendering pending |

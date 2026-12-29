@@ -23,10 +23,10 @@ const CB_SETCURSEL: u32 = 0x014e;
 const CBS_DROPDOWNLIST: u32 = 0x0003;
 const REFRESH_INTERVAL: Duration = Duration::from_secs(1);
 
-struct Combo(Hwnd);
+pub(crate) struct Combo(pub(crate) Hwnd);
 
 impl Combo {
-    fn new(hwnd: Hwnd, instance: Handle, id: usize, labels: &[&str]) -> Option<Self> {
+    pub(crate) fn new(hwnd: Hwnd, instance: Handle, id: usize, labels: &[&str]) -> Option<Self> {
         let control = child(
             hwnd,
             instance,
@@ -48,12 +48,12 @@ impl Combo {
         Some(Self(control))
     }
 
-    fn select(&self, index: usize) {
+    pub(crate) fn select(&self, index: usize) {
         // SAFETY: Valid combo control and an index from the fixed option set.
         unsafe { SendMessageW(self.0, CB_SETCURSEL, index, 0) };
     }
 
-    fn selected(&self) -> Option<usize> {
+    pub(crate) fn selected(&self) -> Option<usize> {
         // SAFETY: Standard combo query returns the selected index or CB_ERR.
         usize::try_from(unsafe { SendMessageW(self.0, CB_GETCURSEL, 0, 0) }).ok()
     }

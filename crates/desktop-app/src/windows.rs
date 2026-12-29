@@ -6,7 +6,12 @@
 // Aciklama: P0.05 masaustu adayi.
 // Bagimli Oldugu Katman: Presentation / Application
 
-use crate::{appearance::Appearance, native::*, native_theme as nt, text};
+use crate::{
+    appearance::{Appearance, Combo},
+    cache_store::{self, CacheError, CacheMode, CacheStatus, ScanOutcome},
+    native::*,
+    native_theme as nt, text,
+};
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
@@ -25,11 +30,14 @@ const ROOT_EDIT: usize = 101;
 const START: usize = 102;
 const STOP: usize = 103;
 const QUERY_EDIT: usize = 104;
+const CACHE_MODE: usize = 105;
+const CACHE_DELETE: usize = 106;
 const TIMER: usize = 1;
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
 enum Reply {
-    Scan(Result<FolderIndex, ScanError>),
+    Scan(Result<ScanOutcome, ScanError>),
+    CacheRemoved(Result<(), CacheError>),
     Search(String, Result<ScopedSearchResults, SearchError>),
 }
 
@@ -50,12 +58,17 @@ struct View {
     root: Hwnd,
     start: Hwnd,
     stop: Hwnd,
+    cache_label: Hwnd,
+    cache_mode: Combo,
+    cache_delete: Hwnd,
     query_label: Hwnd,
     query: Hwnd,
     results: Hwnd,
     status: Hwnd,
     appearance: Appearance,
     index: Option<Arc<FolderIndex>>,
+    cache_status: CacheStatus,
+    cache_binding: Option<turkuaz_desktop_search::SnapshotBinding>,
     task: Option<Task>,
     pending: Option<Instant>,
 }
@@ -91,6 +104,17 @@ impl View {
             STOP,
             WS_TABSTOP | nt::BS_OWNERDRAW,
         );
+        let cache_label = child(hwnd, instance, "STATIC", text::CACHE_LABEL, 0, 0);
+        let cache_mode = Combo::new(hwnd, instance, CACHE_MODE, &text::CACHE_OPTIONS)?;
+        cache_mode.select(0);
+        let cache_delete = child(
+            hwnd,
+            instance,
+            "BUTTON",
+            text::CACHE_DELETE,
+            CACHE_DELETE,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
+        );
         let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
         let query = child(
             hwnd,
@@ -114,6 +138,8 @@ impl View {
             root,
             start,
             stop,
+            cache_label,
+            cache_delete,
             query_label,
             query,
             results,
@@ -138,12 +164,17 @@ impl View {
             root,
             start,
             stop,
+            cache_label,
+            cache_mode,
+            cache_delete,
             query_label,
             query,
             results,
             status,
             appearance,
             index: None,
+            cache_status: CacheStatus::Disabled,
+            cache_binding: None,
             task: None,
             pending: None,
         })
@@ -159,9 +190,12 @@ impl View {
             MoveWindow(self.root, 16, 38, input_width, 28, 1);
             MoveWindow(self.start, input_width + 26, 38, 90, 28, 1);
             MoveWindow(self.stop, input_width + 126, 38, 90, 28, 1);
-            MoveWindow(self.query_label, 16, 80, width - 32, 20, 1);
-            MoveWindow(self.query, 16, 104, width - 32, 30, 1);
-            MoveWindow(self.results, 16, 148, width - 32, height - 324, 1);
+            MoveWindow(self.cache_label, 16, 78, 62, 22, 1);
+            MoveWindow(self.cache_mode.0, 82, 74, width - 258, 120, 1);
+            MoveWindow(self.cache_delete, width - 164, 74, 148, 28, 1);
+            MoveWindow(self.query_label, 16, 116, width - 32, 20, 1);
+            MoveWindow(self.query, 16, 140, width - 32, 30, 1);
+            MoveWindow(self.results, 16, 184, width - 32, height - 360, 1);
             MoveWindow(self.status, 16, height - 166, width - 32, 32, 1);
         }
         self.appearance.layout(width, height);
@@ -173,6 +207,8 @@ impl View {
         unsafe {
             EnableWindow(self.root, i32::from(!scanning));
             EnableWindow(self.start, i32::from(self.task.is_none()));
+            EnableWindow(self.cache_mode.0, i32::from(!scanning));
+            EnableWindow(self.cache_delete, i32::from(self.task.is_none()));
             EnableWindow(self.stop, i32::from(self.task.is_some()));
             EnableWindow(self.query, i32::from(self.index.is_some() && !scanning));
         }
@@ -213,6 +249,8 @@ impl View {
             return;
         }
         self.index = None;
+        self.cache_status = CacheStatus::Disabled;
+        self.cache_binding = None;
         self.pending = None;
         self.clear();
         let root = PathBuf::from(get_text(self.root));
@@ -221,11 +259,22 @@ impl View {
             self.controls();
             return;
         }
-        set_text(self.status, text::SCANNING);
-        self.launch(true, move |cancel| {
-            Reply::Scan(FolderIndex::scan(&root, &cancel))
-        });
+        let mode = CacheMode::from_selection(self.cache_mode.selected());
+        set_text(
+            self.status,
+            if mode == CacheMode::Transient { text::SCANNING } else { text::CACHE_WORKING },
+        );
+        self.launch(true, move |cancel| Reply::Scan(cache_store::scan(&root, mode, &cancel)));
         self.controls();
+    }
+
+    fn remove_cache(&mut self) {
+        if self.task.is_some() {
+            return;
+        }
+        self.pending = None;
+        set_text(self.status, text::CACHE_REMOVING);
+        self.launch(true, move |cancel| Reply::CacheRemoved(cache_store::remove_saved(&cancel)));
     }
 
     fn stop(&mut self) {
@@ -242,6 +291,8 @@ impl View {
             task.cancel();
         }
         self.index = None;
+        self.cache_status = CacheStatus::Disabled;
+        self.cache_binding = None;
         self.pending = None;
         self.clear();
         set_text(self.status, text::INITIAL);
@@ -269,6 +320,7 @@ impl View {
         match (id, notification) {
             (START, 0) => self.start(),
             (STOP, 0) => self.stop(),
+            (CACHE_DELETE, 0) => self.remove_cache(),
             (ROOT_EDIT, EN_CHANGE) => self.root_changed(),
             (QUERY_EDIT, EN_CHANGE) => self.query_changed(),
             _ => {}
@@ -279,18 +331,27 @@ impl View {
         let Some(index) = &self.index else {
             return text::INITIAL.into();
         };
-        format!(
+        if index.is_cached() {
+            return format!("{}: {}", text::CACHE_RESTORED, index.stats().indexed);
+        }
+        let status = format!(
             "{}: {}  |  {}: {}",
             text::INDEXED,
             index.stats().indexed,
             text::SKIPPED,
             index.stats().skipped
-        )
+        );
+        match self.cache_status {
+            CacheStatus::Saved => format!("{}  |  {}", status, text::CACHE_SAVED),
+            CacheStatus::NotSaved => format!("{}  |  {}", status, text::CACHE_NOT_SAVED),
+            _ => status,
+        }
     }
 
     fn accept_reply(&mut self, response: Reply) {
         match response {
-            Reply::Scan(Ok(index)) => {
+            Reply::Scan(Ok(outcome)) => {
+                let index = outcome.index;
                 let root = PathBuf::from(get_text(self.root));
                 if index.root() != root.as_path() {
                     self.index = None;
@@ -299,6 +360,8 @@ impl View {
                     self.controls();
                     return;
                 }
+                self.cache_status = outcome.cache;
+                self.cache_binding = outcome.binding;
                 self.index = Some(Arc::new(index));
                 set_text(
                     self.status,
@@ -317,6 +380,16 @@ impl View {
                     ScanError::Limit => text::LIMIT,
                 };
                 set_text(self.status, message);
+            }
+            Reply::CacheRemoved(outcome) => {
+                if outcome.is_ok() {
+                    if self.cache_status == CacheStatus::Saved {
+                        self.cache_status = CacheStatus::Disabled;
+                    }
+                    set_text(self.status, text::CACHE_REMOVED);
+                } else {
+                    set_text(self.status, text::CACHE_REMOVE_FAILED);
+                }
             }
             Reply::Search(query, outcome) => {
                 let root = PathBuf::from(get_text(self.root));
@@ -411,8 +484,9 @@ impl View {
             );
             return;
         }
+        let binding = self.cache_binding;
         self.launch(false, move |cancel| {
-            let outcome = index.search_batch(&query, &cancel);
+            let outcome = cache_store::search(&index, binding, &query, &cancel);
             Reply::Search(query, outcome)
         });
     }
@@ -448,6 +522,7 @@ unsafe extern "system" fn window_proc(
                 let surface = message != nt::WM_CTLCOLORSTATIC
                     || control == view.root
                     || control == view.query
+                    || control == view.cache_mode.0
                     || view.appearance.is_input(control);
                 // SAFETY: Control is from the current native color message.
                 let disabled = unsafe { IsWindowEnabled(control) } == 0;
@@ -624,6 +699,10 @@ mod tests {
             let mut view = View::new(hwnd, instance, Preferences::default());
             if let Some(view) = view.as_mut() {
                 view.layout(780, 600);
+                assert_eq!(view.cache_mode.selected(), Some(0));
+                view.cache_mode.select(2);
+                assert_eq!(view.cache_mode.selected(), Some(2));
+                view.cache_mode.select(0);
                 set_text(view.query, "Çözüm");
                 assert_eq!(get_text(view.query), "Çözüm");
                 assert!(add_result(view.results, &PathBuf::from("fixture.txt")));

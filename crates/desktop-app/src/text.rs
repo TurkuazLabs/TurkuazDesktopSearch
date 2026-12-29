@@ -44,3 +44,18 @@ pub const SYSTEM_COLORS: &str = "Windows sistem renkleri";
 pub const THEME_FALLBACK: &str = " | Windows tercihi okunamadı; yerel saat kullanılıyor.";
 pub const THEME_SAVE_ERROR: &str = "TDS-07: Tema kaydedilemedi; seçim bu oturumda geçerli.";
 pub const THEME_TIME_ERROR: &str = "TDS-08: Saatleri farklı ve SS:DD biçiminde girin.";
+
+pub const CACHE_LABEL: &str = "&İndeks";
+pub const CACHE_OPTIONS: [&str; 3] = [
+    "Geçici (varsayılan)",
+    "Şifreli önbelleği yükle / oluştur",
+    "Tara ve şifreli önbelleği yenile",
+];
+pub const CACHE_DELETE: &str = "Önbelleği &sil";
+pub const CACHE_WORKING: &str = "Önbellek kontrol ediliyor…";
+pub const CACHE_SAVED: &str = "Önbellek kaydedildi";
+pub const CACHE_NOT_SAVED: &str = "Önbellek kaydedilemedi; geçici tarama";
+pub const CACHE_RESTORED: &str = "Önbellekten (eski olabilir)";
+pub const CACHE_REMOVING: &str = "Kayıtlı önbellek siliniyor…";
+pub const CACHE_REMOVED: &str = "Kayıtlı önbellek kaldırıldı.";
+pub const CACHE_REMOVE_FAILED: &str = "TDS-11: Kayıtlı önbellek kaldırılamadı.";

@@ -3,11 +3,11 @@ Dosya Yolu: REPO_ROOT/docs/folder-snapshots.md
 Amac: Klasor snapshot bicimi, kaynak sinirlari ve guvenli geri yukleme.
 Modul - Markdown
 Version: 0.1.0
-Aciklama: P0.06a codec adayi; uretim depolama etkin degil.
+Aciklama: P0.06a codec, P0.06b istege bagli Windows depolama adayi.
 Bagimli Oldugu Katman: Folder Catalogue | Search Core
 -->
 
-# P0.06a scoped folder snapshots
+# P0.06a/b scoped folder snapshots
 
 ## Goal and boundary
 
@@ -16,9 +16,10 @@ every directory. The new library methods `FolderIndex::encode_snapshot` and
 `FolderIndex::restore_snapshot` encode/decode a binary buffer. A native caller
 must independently acquire and recheck the selected directory's filesystem
 identity from a trusted handle, not from a user-supplied value or the snapshot.
-The current window still uses the explicit scan workflow. No raw MFT records,
-USN journal data, content, privileged service, external crate or production
-snapshot disk writes are added. Tests write only synthetic fixtures.
+The current window still uses the explicit scan workflow. P0.06b permits a
+single optional encrypted folder cache. No raw MFT records, USN journal data,
+content, privileged service or external crate is added. Tests write only
+synthetic fixtures, not the actual application cache.
 
 The binary format is chosen to preserve exact UTF-16 names, stream bounded
 records and avoid a database dependency. It is not SQLite or a durable journal.
@@ -67,21 +68,39 @@ freshness is claimed. A restored catalogue cannot be encoded again as though
 freshly scanned. Its indexed count describes restored candidates; skipped
 count is not retained and must not be represented as a new scan statistic.
 
-## Pending native storage/UX gate
+## P0.06b native storage and controls
 
-Security owner: project maintainer. Filename buffers are sensitive. Do not
-write them unprotected. For Windows integration use an explicit cache choice
-on the existing selected-folder workflow, native same-root handle identity,
-current-user DPAPI encryption (not machine-wide), a verified current-user
-LocalAppData location, bounded reads, exclusive temporary writes and checked
-replacement/cleanup. Cache failure falls back to a fresh scan with honest
-status. The user must be able to refresh and remove the saved cache. Do not
-store plaintext snapshots, use CWD or write under an installation directory.
-Do not persist raw NTFS metadata or activate automatic startup scanning.
-Physical root binding, Windows storage durability/ACL/reparse race behavior,
-DPAPI and actual UI behavior remain NOT RUN/not implemented in this stage.
+The current window offers memory-only (default), load-or-build and refresh.
+Only the latter two modes opt in; no automatic scan or cache I/O at startup.
+The one saved snapshot belongs to the last explicitly saved folder. A missing,
+invalid, mismatched or unavailable cache falls back to a fresh scan; failure
+to save is reported without invalidating the fresh scan. Refresh bypasses
+restore. Remove cache deletes the saved application file only; the current
+in-memory index remains. Selecting memory-only does not erase an older cache.
 
-Microsoft references for the next storage adapter:
+Security owner: project maintainer. The adapter resolves the current user's
+LocalAppData through SHGetKnownFolderPath, only accepting fixed-drive,
+non-reparse directories. It stores only DPAPI-protected bytes at
+`%LOCALAPPDATA%\TurkuazLabs\TurkuazDesktopSearch\folder-v1.dpapi`.
+No machine-scope flag or interactive DPAPI prompts; no plaintext file writes.
+The native selected-root identity comes from FILE_ID_INFO on a directory handle
+and is rechecked around restore, save, and cached searches. No directory
+identity is taken from the file itself as authority. Reads are bounded by
+65 MiB and reject nonregular/reparse targets. Writes use exclusive temporary
+files in the same directory, sync before replacement, check cancellation and
+the target before rename, and attempt cleanup on failure. A pre-replacement
+failure leaves the previous file in place. Abrupt termination may leave an
+encrypted temporary file; power-loss durability, secure deletion, rollback
+protection and races with same-user processes are not guaranteed.
+
+DPAPI is at-rest protection, not a defense against the same logged-in user's
+malware or an administrator. Plaintext exists in process memory. This is not
+a privileged authorization boundary. OS path checks and rename are not
+race-free handle-relative transactions. Normal-user Windows runtime,
+cross-login behavior, ACL/junction races, interrupted operations and
+interactive UI remain acceptance gates.
+
+Microsoft references:
 [DPAPI protection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptprotectdata),
 [DPAPI unprotection](https://learn.microsoft.com/en-us/windows/win32/api/dpapi/nf-dpapi-cryptunprotectdata),
 [known folder path](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath).
@@ -95,6 +114,5 @@ recomputed checksum), cancellation, bounded allocation logic, stale deletion
 and new file omission, empty catalogue, and refusal to re-save a restored
 catalogue. An explicit release-profile 100K-generated-path benchmark measures
 codec encode and restore times and serialized size, excluding actual disk I/O,
-encryption, recursive filesystem scan and UI. Test identities are synthetic,
-not proof of actual Windows root identity. Unix additionally checks a replaced
+encryption, recursive filesystem scan and UI. Codec test identities are synthetic. Windows-only synthetic fixture tests separately exercise actual native directory identity, DPAPI encrypt/decrypt, invalid ciphertext, encrypted cache replacement, cancellation, removal, nonregular target refusal, known-folder resolution and opt-in mode selection. These are not full normal-user desktop or cross-login acceptance. Unix additionally checks a replaced
 symlink root. No production release authorized.
