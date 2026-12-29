@@ -643,6 +643,42 @@ unsafe fn draw_button(paint: Option<&Paint>, lparam: isize) -> bool {
     true
 }
 
+// Test a real GDI paint callback on a memory bitmap, not just color tokens.
+#[cfg(test)]
+pub fn assert_dark_pixel(draw: impl FnOnce(Handle) -> isize) {
+    #[link(name = "gdi32")]
+    extern "system" {
+        fn CreateCompatibleDC(dc: Handle) -> Handle;
+        fn CreateBitmap(
+            width: i32,
+            height: i32,
+            planes: u32,
+            bits: u32,
+            data: *const c_void,
+        ) -> Handle;
+        fn SelectObject(dc: Handle, object: Handle) -> Handle;
+        fn GetPixel(dc: Handle, x: i32, y: i32) -> u32;
+        fn DeleteDC(dc: Handle) -> i32;
+    }
+    // SAFETY: Own the temporary bitmap and DC. Restore the previous object
+    // before freeing them. The draw callback receives only this live DC.
+    unsafe {
+        let dc = CreateCompatibleDC(null_mut());
+        assert!(!dc.is_null());
+        let bitmap = CreateBitmap(32, 32, 1, 32, null());
+        assert!(!bitmap.is_null());
+        let previous = SelectObject(dc, bitmap);
+        assert!(!previous.is_null());
+        let result = draw(dc);
+        let pixel = GetPixel(dc, 5, 5);
+        SelectObject(dc, previous);
+        DeleteObject(bitmap);
+        DeleteDC(dc);
+        assert_eq!(result, 1);
+        assert_eq!(pixel, colorref(Theme::Dark.palette().background));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -686,41 +722,5 @@ mod tests {
             Some(Preferences::default())
         );
         assert_eq!(removed, 0);
-    }
-}
-
-// Test a real GDI paint callback on a memory bitmap, not just color tokens.
-#[cfg(test)]
-pub fn assert_dark_pixel(draw: impl FnOnce(Handle) -> isize) {
-    #[link(name = "gdi32")]
-    extern "system" {
-        fn CreateCompatibleDC(dc: Handle) -> Handle;
-        fn CreateBitmap(
-            width: i32,
-            height: i32,
-            planes: u32,
-            bits: u32,
-            data: *const c_void,
-        ) -> Handle;
-        fn SelectObject(dc: Handle, object: Handle) -> Handle;
-        fn GetPixel(dc: Handle, x: i32, y: i32) -> u32;
-        fn DeleteDC(dc: Handle) -> i32;
-    }
-    // SAFETY: Own the temporary bitmap and DC. Restore the previous object
-    // before freeing them. The draw callback receives only this live DC.
-    unsafe {
-        let dc = CreateCompatibleDC(null_mut());
-        assert!(!dc.is_null());
-        let bitmap = CreateBitmap(32, 32, 1, 32, null());
-        assert!(!bitmap.is_null());
-        let previous = SelectObject(dc, bitmap);
-        assert!(!previous.is_null());
-        let result = draw(dc);
-        let pixel = GetPixel(dc, 5, 5);
-        SelectObject(dc, previous);
-        DeleteObject(bitmap);
-        DeleteDC(dc);
-        assert_eq!(result, 1);
-        assert_eq!(pixel, colorref(Theme::Dark.palette().background));
     }
 }
