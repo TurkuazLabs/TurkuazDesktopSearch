@@ -146,7 +146,22 @@ extern "system" {
 #[link(name = "gdi32")]
 extern "system" {
     pub fn GetStockObject(index: i32) -> Handle;
-    fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strikeout: u32, charset: u32, output: u32, clip: u32, quality: u32, pitch: u32, face: *const u16) -> Handle;
+    fn CreateFontW(
+        height: i32,
+        width: i32,
+        escapement: i32,
+        orientation: i32,
+        weight: i32,
+        italic: u32,
+        underline: u32,
+        strikeout: u32,
+        charset: u32,
+        output: u32,
+        clip: u32,
+        quality: u32,
+        pitch: u32,
+        face: *const u16,
+    ) -> Handle;
     fn DeleteObject(object: Handle) -> i32;
 }
 
@@ -241,7 +256,24 @@ thread_local! {
 
 pub fn init_font(hwnd: Hwnd) {
     // SAFETY: Own the font until the top-level window and children are gone.
-    let font = unsafe { CreateFontW(-15, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()) };
+    let font = unsafe {
+        CreateFontW(
+            -15,
+            0,
+            0,
+            0,
+            400,
+            0,
+            0,
+            0,
+            1,
+            0,
+            0,
+            5,
+            0,
+            wide("Segoe UI").as_ptr(),
+        )
+    };
     if !font.is_null() {
         FONT.with(|slot| {
             slot.replace(Some((hwnd, font)));
@@ -251,7 +283,11 @@ pub fn init_font(hwnd: Hwnd) {
 
 pub fn clear_font(hwnd: Hwnd) {
     FONT.with(|slot| {
-        if slot.borrow().as_ref().is_some_and(|(owner, _)| *owner == hwnd) {
+        if slot
+            .borrow()
+            .as_ref()
+            .is_some_and(|(owner, _)| *owner == hwnd)
+        {
             if let Some((_, font)) = slot.replace(None) {
                 // SAFETY: Called after native child destruction.
                 unsafe { DeleteObject(font) };
@@ -285,9 +321,14 @@ pub fn child(
             null_mut(),
         );
         if !window.is_null() {
-            let font = FONT.with(|slot| {
-                slot.borrow().as_ref().filter(|(owner, _)| *owner == parent).map(|(_, font)| *font)
-            }).unwrap_or_else(|| GetStockObject(17));
+            let font = FONT
+                .with(|slot| {
+                    slot.borrow()
+                        .as_ref()
+                        .filter(|(owner, _)| *owner == parent)
+                        .map(|(_, font)| *font)
+                })
+                .unwrap_or_else(|| GetStockObject(17));
             SendMessageW(window, WM_SETFONT, font as usize, 1);
         }
         window

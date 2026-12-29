@@ -9,10 +9,10 @@
 use crate::native::{get_text, wide, GetClientRect, Handle, Hwnd, Rect, SendMessageW};
 use std::cell::RefCell;
 use std::ffi::c_void;
-use std::rc::Rc;
 use std::os::windows::ffi::{OsStrExt, OsStringExt};
 use std::path::PathBuf;
 use std::ptr::{null, null_mut};
+use std::rc::Rc;
 use turkuaz_desktop_search::theme::{Minute, Palette, Preferences, SystemTheme, Theme};
 
 const SETTINGS_KEY: &str = "Software\\TurkuazLabs\\TurkuazDesktopSearch";
@@ -296,7 +296,10 @@ thread_local! {
 
 pub fn paint_for(hwnd: Hwnd) -> Option<Rc<Paint>> {
     RENDER.with(|slot| {
-        slot.borrow().as_ref().filter(|(owner, _)| *owner == hwnd).map(|(_, paint)| Rc::clone(paint))
+        slot.borrow()
+            .as_ref()
+            .filter(|(owner, _)| *owner == hwnd)
+            .map(|(_, paint)| Rc::clone(paint))
     })
 }
 
@@ -322,7 +325,11 @@ pub fn apply_theme(hwnd: Hwnd, theme: Option<Theme>) -> Option<Theme> {
 
 pub fn clear_theme(hwnd: Hwnd) {
     RENDER.with(|slot| {
-        if slot.borrow().as_ref().is_some_and(|(owner, _)| *owner == hwnd) {
+        if slot
+            .borrow()
+            .as_ref()
+            .is_some_and(|(owner, _)| *owner == hwnd)
+        {
             slot.replace(None);
         }
     });
@@ -376,7 +383,11 @@ fn list_units(hwnd: Hwnd, index: u32, combo: bool) -> Option<Vec<u16>> {
     if index == u32::MAX {
         return None;
     }
-    let (length, read) = if combo { (0x0149, 0x0148) } else { (0x018a, 0x0189) };
+    let (length, read) = if combo {
+        (0x0149, 0x0148)
+    } else {
+        (0x018a, 0x0189)
+    };
     // SAFETY: Native string controls copy a string into a buffer sized by the
     // preceding synchronous length query; both calls use the same UI thread.
     unsafe {
@@ -416,12 +427,38 @@ pub unsafe fn draw_item(paint: Option<&Paint>, lparam: isize) -> bool {
             if selected && !disabled {
                 (p.primary.0, colorref(p.palette.on_primary), p.focus.0)
             } else {
-                let bg = if item.control_type == 1 { p.background.0 } else { p.surface.0 };
-                (bg, colorref(if disabled { p.palette.text_muted } else { p.palette.text }), p.border.0)
+                let bg = if item.control_type == 1 {
+                    p.background.0
+                } else {
+                    p.surface.0
+                };
+                (
+                    bg,
+                    colorref(if disabled {
+                        p.palette.text_muted
+                    } else {
+                        p.palette.text
+                    }),
+                    p.border.0,
+                )
             }
         } else {
-            let bg = if selected { 13 } else if item.control_type == 1 { 4 } else { 5 };
-            let fg = if disabled { 17 } else if selected { 14 } else if item.control_type == 1 { 7 } else { 8 };
+            let bg = if selected {
+                13
+            } else if item.control_type == 1 {
+                4
+            } else {
+                5
+            };
+            let fg = if disabled {
+                17
+            } else if selected {
+                14
+            } else if item.control_type == 1 {
+                7
+            } else {
+                8
+            };
             (GetSysColorBrush(bg), GetSysColor(fg), GetSysColorBrush(8))
         }
     };
@@ -450,32 +487,78 @@ pub unsafe fn draw_item(paint: Option<&Paint>, lparam: isize) -> bool {
                         rect.right -= 18;
                     }
                 }
-                let prefix = if item.item_state & 0x0100 != 0 { 0x00100000 } else { 0 };
-                DrawTextW(item.dc, wide(label).as_ptr(), -1, &mut rect, 0x0024 | prefix);
+                let prefix = if item.item_state & 0x0100 != 0 {
+                    0x00100000
+                } else {
+                    0
+                };
+                DrawTextW(
+                    item.dc,
+                    wide(label).as_ptr(),
+                    -1,
+                    &mut rect,
+                    0x0024 | prefix,
+                );
             }
-        } else if let Some(units) = list_units(item.item_window, item.item_id, item.control_type == 3) {
+        } else if let Some(units) =
+            list_units(item.item_window, item.item_id, item.control_type == 3)
+        {
             if item.control_type == 2 {
                 let path = PathBuf::from(std::ffi::OsString::from_wide(&units));
                 let x = rect.left;
                 let y = rect.top + 6;
                 // Theme-aware paper/folder glyph; type was verified by the
                 // backend, not inferred from the extension.
-                let mut glyph = Rect { left: x + 2, top: y, right: x + 15, bottom: y + 15 };
+                let mut glyph = Rect {
+                    left: x + 2,
+                    top: y,
+                    right: x + 15,
+                    bottom: y + 15,
+                };
                 if item.item_data == 1 {
                     glyph.top += 4;
-                    let tab = Rect { left: x + 2, top: y + 1, right: x + 9, bottom: y + 5 };
+                    let tab = Rect {
+                        left: x + 2,
+                        top: y + 1,
+                        right: x + 9,
+                        bottom: y + 5,
+                    };
                     FillRect(item.dc, &tab, border);
                 }
                 FrameRect(item.dc, &glyph, border);
                 let split = item.rect.left + name_width(item.rect.right - item.rect.left);
-                let mut name = Rect { left: x + 25, right: split - 8, ..rect };
-                let mut location = Rect { left: split + 8, ..rect };
-                let name_units: Vec<u16> = path.file_name().unwrap_or(path.as_os_str()).encode_wide().chain(std::iter::once(0)).collect();
-                let location_units: Vec<u16> = path.parent().unwrap_or(&path).as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+                let mut name = Rect {
+                    left: x + 25,
+                    right: split - 8,
+                    ..rect
+                };
+                let mut location = Rect {
+                    left: split + 8,
+                    ..rect
+                };
+                let name_units: Vec<u16> = path
+                    .file_name()
+                    .unwrap_or(path.as_os_str())
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
+                let location_units: Vec<u16> = path
+                    .parent()
+                    .unwrap_or(&path)
+                    .as_os_str()
+                    .encode_wide()
+                    .chain(std::iter::once(0))
+                    .collect();
                 DrawTextW(item.dc, name_units.as_ptr(), -1, &mut name, 0x8824);
                 DrawTextW(item.dc, location_units.as_ptr(), -1, &mut location, 0x8824);
             } else {
-                DrawTextW(item.dc, units.as_ptr(), units.len() as i32, &mut rect, 0x8824);
+                DrawTextW(
+                    item.dc,
+                    units.as_ptr(),
+                    units.len() as i32,
+                    &mut rect,
+                    0x8824,
+                );
             }
         }
         SetTextColor(item.dc, old_color);
@@ -612,7 +695,13 @@ pub fn assert_dark_pixel(draw: impl FnOnce(Handle) -> isize) {
     #[link(name = "gdi32")]
     extern "system" {
         fn CreateCompatibleDC(dc: Handle) -> Handle;
-        fn CreateBitmap(width: i32, height: i32, planes: u32, bits: u32, data: *const c_void) -> Handle;
+        fn CreateBitmap(
+            width: i32,
+            height: i32,
+            planes: u32,
+            bits: u32,
+            data: *const c_void,
+        ) -> Handle;
         fn SelectObject(dc: Handle, object: Handle) -> Handle;
         fn GetPixel(dc: Handle, x: i32, y: i32) -> u32;
         fn DeleteDC(dc: Handle) -> i32;

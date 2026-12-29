@@ -267,7 +267,13 @@ fn dark_canvas_reentrant_paint_and_result_reveal() {
         slot.replace(Some(view));
         let mut borrowed = slot.borrow_mut();
         let current = borrowed.as_mut().unwrap();
-        assert_eq!(nt::apply_theme(current.hwnd, Some(turkuaz_desktop_search::theme::Theme::Dark)), Some(turkuaz_desktop_search::theme::Theme::Dark));
+        assert_eq!(
+            nt::apply_theme(
+                current.hwnd,
+                Some(turkuaz_desktop_search::theme::Theme::Dark)
+            ),
+            Some(turkuaz_desktop_search::theme::Theme::Dark)
+        );
         nt::assert_dark_pixel(|dc| {
             // SAFETY: Real hidden window and valid memory bitmap DC.
             unsafe { window_proc(window.0, nt::WM_ERASEBKGND, dc as usize, 0) }

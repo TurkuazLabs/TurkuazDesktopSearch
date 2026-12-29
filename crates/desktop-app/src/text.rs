@@ -115,4 +115,5 @@ pub const LOCATION_HEADER: &str = "Konum";
 pub const REVEAL: &str = "Klasöründe &göster";
 pub const REVEAL_CHECKING: &str = "Seçili sonuç doğrulanıyor…";
 pub const REVEAL_OK: &str = "Sonuç Dosya Gezgini’nde gösterildi.";
-pub const REVEAL_FAILED: &str = "TDS-15: Sonuç artık doğrulanamıyor veya klasör açılamadı. Yeniden arayın.";
+pub const REVEAL_FAILED: &str =
+    "TDS-15: Sonuç artık doğrulanamıyor veya klasör açılamadı. Yeniden arayın.";

@@ -28,8 +28,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::theme::Preferences;
 use turkuaz_desktop_search::{
-    CaseMode, ChangeError, DirtyBatch, DisplayRow, EntryFilter, EntryKind, FolderIndex, ScanError, ScopedSearchResults,
-    SearchError, SearchRequest, QUERY_LIMIT,
+    CaseMode, ChangeError, DirtyBatch, DisplayRow, EntryFilter, EntryKind, FolderIndex, ScanError,
+    ScopedSearchResults, SearchError, SearchRequest, QUERY_LIMIT,
 };
 
 const ROOT_EDIT: usize = 101;
@@ -197,12 +197,24 @@ impl View {
             "LISTBOX",
             "",
             RESULTS,
-            WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOINTEGRALHEIGHT
-                | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
+            WS_BORDER
+                | WS_TABSTOP
+                | WS_VSCROLL
+                | LBS_NOINTEGRALHEIGHT
+                | LBS_NOTIFY
+                | LBS_OWNERDRAWFIXED
+                | LBS_HASSTRINGS,
         );
         let name_header = child(hwnd, instance, "STATIC", text::NAME_HEADER, 0, 0);
         let location_header = child(hwnd, instance, "STATIC", text::LOCATION_HEADER, 0, 0);
-        let reveal_button = child(hwnd, instance, "BUTTON", text::REVEAL, REVEAL, WS_TABSTOP | nt::BS_OWNERDRAW);
+        let reveal_button = child(
+            hwnd,
+            instance,
+            "BUTTON",
+            text::REVEAL,
+            REVEAL,
+            WS_TABSTOP | nt::BS_OWNERDRAW,
+        );
         let status = child(hwnd, instance, "STATIC", text::INITIAL, 0, 0);
         if [
             root_label,
@@ -327,7 +339,14 @@ impl View {
             MoveWindow(self.case_filter.0, 290, 143, width - 306, 120, 1);
             let split = 16 + nt::name_width(width - 34);
             MoveWindow(self.name_header, 24, 183, split - 32, 24, 1);
-            MoveWindow(self.location_header, split + 8, 183, (width - split - 204).max(80), 24, 1);
+            MoveWindow(
+                self.location_header,
+                split + 8,
+                183,
+                (width - split - 204).max(80),
+                24,
+                1,
+            );
             MoveWindow(self.reveal_button, width - 190, 177, 174, 29, 1);
             MoveWindow(self.results, 16, 211, width - 32, (bottom - 267).max(80), 1);
             MoveWindow(self.status, 16, bottom - 50, width - 32, 44, 1);
@@ -338,10 +357,12 @@ impl View {
     }
 
     fn controls(&self) {
-        let scanning = self
-            .task
-            .as_ref()
-            .is_some_and(|task| !matches!(task.kind, TaskKind::Search | TaskKind::CheckSource | TaskKind::Reveal));
+        let scanning = self.task.as_ref().is_some_and(|task| {
+            !matches!(
+                task.kind,
+                TaskKind::Search | TaskKind::CheckSource | TaskKind::Reveal
+            )
+        });
         let busy = self.task.is_some();
         let general = self.general_mode();
         let reveal = !busy && self.selected_row().is_some();
@@ -395,11 +416,14 @@ impl View {
             // current source identity and access checks. Never trust a
             // list string or an obsolete match as an Explorer argument.
             let verified = if let Some(general) = general {
-                general.search(&request, &cancel).ok()
+                general
+                    .search(&request, &cancel)
+                    .ok()
                     .and_then(|batch| batch.display_for(&request))
                     .is_some_and(|(rows, _)| rows.contains(&row))
             } else if let (Some(index), Some(source)) = (index, source) {
-                watch::search(&index, binding, source, &request, &cancel).ok()
+                watch::search(&index, binding, source, &request, &cancel)
+                    .ok()
                     .and_then(|batch| batch.display_rows_for_request(index.root(), &request))
                     .is_some_and(|rows| rows.contains(&row))
             } else {
@@ -775,7 +799,14 @@ impl View {
     fn accept_reply(&mut self, response: Reply) {
         match response {
             Reply::Revealed(ok) => {
-                set_text(self.status, if ok { text::REVEAL_OK } else { text::REVEAL_FAILED });
+                set_text(
+                    self.status,
+                    if ok {
+                        text::REVEAL_OK
+                    } else {
+                        text::REVEAL_FAILED
+                    },
+                );
             }
             Reply::GeneralScan(outcome) => {
                 self.general_progress = None;
@@ -1382,7 +1413,11 @@ mod tests {
                 view.case_filter.select(1);
                 set_text(view.query, "Çözüm");
                 assert_eq!(get_text(view.query), "Çözüm");
-                assert!(add_result(view.results, &PathBuf::from("fixture.txt"), false));
+                assert!(add_result(
+                    view.results,
+                    &PathBuf::from("fixture.txt"),
+                    false
+                ));
                 use turkuaz_desktop_search::theme::Selection;
                 for selection in Selection::ALL {
                     view.command(menu::THEME_BASE + selection.index());

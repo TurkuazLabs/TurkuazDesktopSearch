@@ -14,7 +14,9 @@ use crate::{
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use turkuaz_desktop_search::{DisplayRow, FolderIndex, ScanError, SearchError, SearchRequest, RESULT_LIMIT};
+use turkuaz_desktop_search::{
+    DisplayRow, FolderIndex, ScanError, SearchError, SearchRequest, RESULT_LIMIT,
+};
 
 const TOTAL_ENTRIES: usize = 1_000_000;
 const TOTAL_PATH_BYTES: usize = 128 * 1024 * 1024;

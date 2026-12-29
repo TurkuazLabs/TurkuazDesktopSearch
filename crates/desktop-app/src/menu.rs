@@ -58,7 +58,12 @@ extern "system" {
     fn CheckMenuItem(menu: Handle, id: u32, flags: u32) -> u32;
     fn EnableMenuItem(menu: Handle, id: u32, flags: u32) -> i32;
     fn GetMenu(hwnd: Hwnd) -> Handle;
-    fn SetMenuItemInfoW(menu: Handle, item: u32, by_position: i32, info: *const MenuItemInfo) -> i32;
+    fn SetMenuItemInfoW(
+        menu: Handle,
+        item: u32,
+        by_position: i32,
+        info: *const MenuItemInfo,
+    ) -> i32;
     fn GetMenuItemInfoW(menu: Handle, item: u32, by_position: i32, info: *mut MenuItemInfo) -> i32;
     fn SetMenuInfo(menu: Handle, info: *const MenuInfo) -> i32;
     fn GetSysColorBrush(index: i32) -> Handle;
@@ -127,7 +132,11 @@ pub fn label(id: usize) -> Option<(&'static str, bool, bool)> {
         ABOUT => text::MENU_ABOUT,
         _ => return None,
     };
-    Some((value, (FILE_BAR..=HELP_BAR).contains(&id), id >= THEME_POPUP))
+    Some((
+        value,
+        (FILE_BAR..=HELP_BAR).contains(&id),
+        id >= THEME_POPUP,
+    ))
 }
 
 pub fn set_background(hwnd: Hwnd, brush: Option<Handle>) -> bool {
@@ -153,7 +162,9 @@ pub fn set_background(hwnd: Hwnd, brush: Option<Handle>) -> bool {
 
 /// Preserve access keys for owner-drawn native menus.
 pub fn mnemonic(menu: Handle, character: u16) -> Option<isize> {
-    let key = char::from_u32(u32::from(character))?.to_lowercase().next()?;
+    let key = char::from_u32(u32::from(character))?
+        .to_lowercase()
+        .next()?;
     let mut matches = Vec::new();
     // SAFETY: WM_MENUCHAR supplies the active native menu, read by position.
     unsafe {
@@ -167,14 +178,18 @@ pub fn mnemonic(menu: Handle, character: u16) -> Option<isize> {
                 continue;
             }
             if let Some((text, _, _)) = label(info.data) {
-                let access = text.split_once('&').and_then(|(_, tail)| tail.chars().next());
+                let access = text
+                    .split_once('&')
+                    .and_then(|(_, tail)| tail.chars().next());
                 if access.and_then(|c| c.to_lowercase().next()) == Some(key) {
                     matches.push(index as isize);
                 }
             }
         }
     }
-    matches.first().map(|index| index | (if matches.len() == 1 { 2 } else { 3 } << 16))
+    matches
+        .first()
+        .map(|index| index | (if matches.len() == 1 { 2 } else { 3 } << 16))
 }
 
 struct Owned(Handle);
@@ -342,7 +357,14 @@ impl Menu {
         }
     }
 
-    pub fn search_state(&self, busy: bool, general: bool, cache: usize, network: bool, reveal: bool) {
+    pub fn search_state(
+        &self,
+        busy: bool,
+        general: bool,
+        cache: usize,
+        network: bool,
+        reveal: bool,
+    ) {
         // SAFETY: Menu handles belong to the live top-level window; IDs are fixed.
         unsafe {
             for id in [GENERAL, BROWSE, REFRESH] {
@@ -416,7 +438,13 @@ struct BrowseInfo {
 #[link(name = "shell32")]
 extern "system" {
     #[cfg(not(test))]
-    fn SHParseDisplayName(name: *const u16, bind: Handle, pidl: *mut Handle, mask: u32, attrs: *mut u32) -> i32;
+    fn SHParseDisplayName(
+        name: *const u16,
+        bind: Handle,
+        pidl: *mut Handle,
+        mask: u32,
+        attrs: *mut u32,
+    ) -> i32;
     #[cfg(not(test))]
     fn ILClone(pidl: Handle) -> Handle;
     #[cfg(not(test))]
@@ -426,7 +454,12 @@ extern "system" {
     #[cfg(not(test))]
     fn ILFree(pidl: Handle);
     #[cfg(not(test))]
-    fn SHOpenFolderAndSelectItems(folder: Handle, count: u32, items: *const Handle, flags: u32) -> i32;
+    fn SHOpenFolderAndSelectItems(
+        folder: Handle,
+        count: u32,
+        items: *const Handle,
+        flags: u32,
+    ) -> i32;
     fn SHBrowseForFolderW(info: *mut BrowseInfo) -> *mut c_void;
     fn SHGetPathFromIDListEx(pidl: *const c_void, path: *mut u16, units: u32, flags: u32) -> i32;
 }
@@ -495,7 +528,11 @@ pub fn reveal(path: &std::path::Path, cancel: &std::sync::atomic::AtomicBool) ->
     #[cfg(not(test))]
     {
         use std::os::windows::ffi::OsStrExt;
-        let name: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        let name: Vec<u16> = path
+            .as_os_str()
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect();
         // SAFETY: The worker initializes COM, owns the full PIDL and cloned
         // parent, and uses the relative child while the full PIDL is alive.
         unsafe {
@@ -503,7 +540,8 @@ pub fn reveal(path: &std::path::Path, cancel: &std::sync::atomic::AtomicBool) ->
                 return false;
             }
             let mut full = null_mut();
-            let parsed = SHParseDisplayName(name.as_ptr(), null_mut(), &mut full, 0, null_mut()) >= 0;
+            let parsed =
+                SHParseDisplayName(name.as_ptr(), null_mut(), &mut full, 0, null_mut()) >= 0;
             let mut ok = false;
             if parsed && !full.is_null() {
                 let parent = ILClone(full);
