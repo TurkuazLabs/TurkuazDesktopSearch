@@ -47,3 +47,7 @@ Use a fresh, normal-user Windows 10/11 test account and disposable folders/media
 - Raw-volume NTFS fixture, non-elevated whole-volume requester authorization, completeness and broker security remain separate blocked work, not features of the current desktop package.
 
 Do not label the candidate production-ready from CI alone. Test packaging may proceed as explicitly marked QA-only; merge, tag and release require maintainer approval.
+
+## P0.13 security finding and startup scope review
+
+TDS-SEC-013 (medium, maintainer): general drive enumeration could be followed by a remap to a nonfixed local drive before SourceSession::open, which formerly performed directory identity I/O before checking the Fixed class. General-only open now rejects nonfixed types before identity I/O, with no network opt-in. Source identity is still checked before/after worker operations; path-based checks cannot guarantee atomic remap/reparse/ACL safety. Tests exercise denied network before filesystem identity, pre-cancellation, and existing drive admission / replacement coverage. Old native and portable boundaries are retained: current normal token, no raw-volume dependency, no file-content reads in indexing, no default cache write, no elevation/service/telemetry. No binary mutation or packaging change is intended to evade detections. Kaspersky incident remains open, exact detected device hash unknown, no execution/distribution clearance. See docs/windows-qa-package.md.

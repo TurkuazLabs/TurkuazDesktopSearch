@@ -56,7 +56,7 @@ not malware clearance. No publisher signing or production release.
 
 - Verify ZIP SHA-256, extract to a fresh user-controlled path, and launch as
   a normal user on Windows 10/11 x64. Do not bypass Windows security warnings.
-- Type a filename without selecting a folder; observe general scan progress, partial coverage and results across accessible local fixed drives. Select a synthetic local folder using the native picker; verify exact names, Turkish case, filters,
+- Observe the startup loading message, cancellation and transition into the search workspace; then type a filename without selecting a folder and check partial coverage and results across accessible local fixed drives. Select a synthetic local folder using the native picker; verify exact names, Turkish case, filters,
   open/navigation actions where available, live create/rename/delete, and
   refresh. Check native menu commands, settings panel and picker cancellation. Check network opt-in and removable drive behavior separately.
 - Check light/dark/Turkuaz at 100/125/150% DPI, app canvas, menus and popups, combobox choices, labels, buttons (disabled/focus/selected), row glyphs and selection. Note OS-managed chrome, scrollbars and picker separately. Check closing and reopening; verify optional cache removal.

@@ -23,6 +23,8 @@ mod native_theme;
 #[cfg(windows)]
 mod source;
 #[cfg(windows)]
+mod startup;
+#[cfg(windows)]
 mod text;
 #[cfg(windows)]
 mod watch;

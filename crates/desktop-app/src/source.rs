@@ -148,10 +148,28 @@ pub struct SourceSession {
 
 impl SourceSession {
     pub fn open(root: &Path, allow_network: bool, cancel: &AtomicBool) -> Result<Self, ScanError> {
+        Self::open_admitted(root, allow_network, false, cancel)
+    }
+
+    pub fn open_fixed(root: &Path, cancel: &AtomicBool) -> Result<Self, ScanError> {
+        Self::open_admitted(root, false, true, cancel)
+    }
+
+    fn open_admitted(
+        root: &Path,
+        allow_network: bool,
+        fixed_only: bool,
+        cancel: &AtomicBool,
+    ) -> Result<Self, ScanError> {
         if cancel.load(Ordering::Relaxed) {
             return Err(ScanError::Cancelled);
         }
         let kind = classify(root, allow_network)?;
+        // Check the admitted source class before any directory identity I/O.
+        // A drive may have been remapped since the initial enumeration.
+        if fixed_only && kind != SourceKind::Fixed {
+            return Err(ScanError::InvalidRoot);
+        }
         let identity = root_identity(root)?;
         let session = Self {
             kind,
@@ -211,6 +229,21 @@ mod tests {
         let path = Path::new(r"\\example.invalid\documents");
         assert_eq!(classify(path, false), Err(ScanError::NetworkDisabled));
         assert_eq!(classify(path, true), Ok(SourceKind::Network));
+    }
+
+    #[test]
+    fn automatic_fixed_source_refuses_network_before_identity_and_cancelled_input() {
+        let root = Path::new(r"\\example.invalid\documents");
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            SourceSession::open_fixed(root, &cancel),
+            Err(ScanError::NetworkDisabled)
+        );
+        cancel.store(true, Ordering::Relaxed);
+        assert_eq!(
+            SourceSession::open_fixed(root, &cancel),
+            Err(ScanError::Cancelled)
+        );
     }
 
     #[test]

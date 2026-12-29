@@ -13,7 +13,12 @@ pub const START: &str = "&Yenile / Tara";
 pub const BROWSE: &str = "Klasör seç…";
 pub const GENERAL: &str = "Genel arama";
 pub const STOP: &str = "İ&ptal";
-pub const INITIAL: &str = "Dosya adı yazın; ilk genel aramada yerel diskler dizinlenir.";
+pub const INITIAL: &str = "Dosya adı yazın veya genel indeksi yeniden hazırlamak için Yenile kullanın.";
+pub const LOADING_FRAMES: [&str; 3] = [
+    "Arama hazırlanıyor.",
+    "Arama hazırlanıyor..",
+    "Arama hazırlanıyor…",
+];
 pub const FOLDER_INITIAL: &str = "Seçili klasörü taramak için Tara düğmesine basın.";
 pub const SCANNING: &str = "Klasör taranıyor…";
 pub const CANCELLING: &str = "İptal ediliyor…";
@@ -102,7 +107,7 @@ pub const MENU_PASTE: &str = "Arama metnine &yapıştır";
 pub const MENU_CLEAR: &str = "Aramayı &temizle";
 pub const MENU_HELP_USAGE: &str = "&Kullanım";
 pub const MENU_ABOUT: &str = "&Hakkında";
-pub const HELP_USAGE: &str = "Dosya adını yazınca genel arama başlar. İlk aramada erişilebilir yerel sabit diskler dizinlenir; büyük veya erişilemeyen konumlar atlanabilir. Yeni dosyalar için Yenile kullanın. Bir sonucu seçip Klasöründe göster düğmesini kullanın veya çift tıklayın. Klasör seç ile kapsamı daraltabilir, Araçlar menüsünden seçili klasör önbelleğini ve ağ iznini yönetebilirsiniz. Yönetici olarak çalıştırmayın.";
+pub const HELP_USAGE: &str = "Açılışta erişilebilir yerel sabit diskler dizinlenir; büyük veya erişilemeyen konumlar atlanabilir. Yeni dosyalar için Yenile kullanın. Bir sonucu seçip Klasöründe göster düğmesini kullanın veya çift tıklayın. Klasör seç ile kapsamı daraltabilir, Araçlar menüsünden seçili klasör önbelleğini ve ağ iznini yönetebilirsiniz. Yönetici olarak çalıştırmayın.";
 pub const ABOUT: &str = concat!(
     "Turkuaz Desktop Search ",
     env!("CARGO_PKG_VERSION"),

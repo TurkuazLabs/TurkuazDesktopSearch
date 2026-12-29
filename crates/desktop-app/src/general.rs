@@ -8,7 +8,7 @@
 
 use crate::{
     native::fixed_roots,
-    source::{SourceKind, SourceSession},
+    source::SourceSession,
     watch,
 };
 use std::os::windows::ffi::OsStrExt;
@@ -83,8 +83,8 @@ impl GeneralIndex {
             if cancelled(cancel) {
                 return Err(ScanError::Cancelled);
             }
-            let session = match SourceSession::open(root, false, cancel) {
-                Ok(session) if session.kind == SourceKind::Fixed => session,
+            let session = match SourceSession::open_fixed(root, cancel) {
+                Ok(session) => session,
                 Err(ScanError::Cancelled) => return Err(ScanError::Cancelled),
                 _ => {
                     partial = true;

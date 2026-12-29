@@ -10,12 +10,7 @@ Bagimli Oldugu Katman: Presentation | Application | Filesystem
 # General search and native menu (P0.11)
 
 The default scope is the mounted local drive letters that Windows classifies
-as fixed. The search edit is enabled as soon as the normal-user application
-opens; typing a valid nonempty query starts a memory-only candidate catalogue
-on a background worker after the existing debounce. Nothing is scanned merely
-on startup. During the first scan the latest text/filter selection remains
-editable, a real visited-candidate count is displayed, and cancellation is
-cooperative. Once built, the same in-memory filename search supports existing
+as fixed. P0.14 starts the same memory-only catalogue worker at normal-user application startup, after the privilege gate. The existing native window displays only an indeterminate loading message and cancellation action while the workspace and menu are hidden. Search is unlocked when the worker returns, including a clear cancellation or unavailable status on failure. No percent is invented. An explicit refresh or valid query can retry. Scoped folder and subsequent general scans retain their existing progress and cancellation behavior. Once built, the same in-memory filename search supports existing
 literal/advanced syntax, Turkish case and file/folder filters.
 
 General mode enumerates admitted fixed drive letters, checks each source
@@ -62,7 +57,7 @@ location and the existing query, and rebuilds when required.
 ## Acceptance
 
 - Synthetic native fixture uses two isolated fixed-directory scopes via
-  injected roots; default typing launches a general worker, publishes both
+  injected roots; default typing launches a general worker when no catalogue is available, publishes both
   results, filters, retains search state on menu theme changes, switches to
   folder and back, rechecks deletion, and invalidates replaced roots.
 - Portable library fixture verifies partial capacity, path-byte limit,

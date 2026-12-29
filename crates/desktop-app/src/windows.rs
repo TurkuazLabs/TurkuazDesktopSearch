@@ -14,6 +14,7 @@ use crate::{
     native::*,
     native_theme as nt,
     source::{SourceKind, SourceSession},
+    startup::StartupScreen,
     text,
     watch::{self, WatchedScan, Watcher},
 };
@@ -109,6 +110,7 @@ struct View {
     published: Vec<DisplayRow>,
     status: Hwnd,
     appearance: Appearance,
+    startup: StartupScreen,
     index: Option<Arc<FolderIndex>>,
     general: Option<Arc<GeneralIndex>>,
     general_progress: Option<Arc<AtomicUsize>>,
@@ -247,6 +249,7 @@ impl View {
             // The empty location means general search; typing is ready immediately.
         }
         let appearance = Appearance::new(hwnd, instance, preferences)?;
+        let startup = StartupScreen::new(hwnd, instance)?;
         let view = Self {
             hwnd,
             menu,
@@ -271,6 +274,7 @@ impl View {
             published: Vec::new(),
             status,
             appearance,
+            startup,
             index: None,
             general: None,
             general_progress: None,
@@ -314,7 +318,82 @@ impl View {
         get_text(self.root).is_empty()
     }
 
+    fn workspace_controls(&self) -> [Hwnd; 15] {
+        [
+            self.query_label,
+            self.query,
+            self.root_label,
+            self.root,
+            self.start,
+            self.browse,
+            self.general_button,
+            self.kind_label,
+            self.kind_filter.0,
+            self.case_label,
+            self.case_filter.0,
+            self.results,
+            self.name_header,
+            self.location_header,
+            self.reveal_button,
+        ]
+    }
+
+    // @dev-id TDS-STARTUP-001
+    // @purpose Use the existing bounded general worker while hiding search controls.
+    // @contract No alternate index, privilege or network admission.
+    fn begin_startup(&mut self) {
+        if self.startup.active() || self.task.is_some() || !self.general_mode() {
+            return;
+        }
+        if !self.menu.set_visible(false) {
+            set_text(self.status, text::WORKER_ERROR);
+            return;
+        }
+        self.startup.begin();
+        // SAFETY: Controls are live on this native UI thread.
+        unsafe {
+            for control in self.workspace_controls() {
+                EnableWindow(control, 0);
+                ShowWindow(control, SW_HIDE);
+            }
+            ShowWindow(self.status, SW_HIDE);
+        }
+        self.layout_client();
+        self.start_general();
+        if self.task.is_none() {
+            self.finish_startup();
+        }
+    }
+
+    fn finish_startup(&mut self) {
+        if !self.startup.active() {
+            return;
+        }
+        self.startup.finish();
+        if !self.menu.set_visible(true) {
+            // A missing menu is not a usable workspace.
+            notice(text::WINDOW_ERROR);
+            unsafe { PostMessageW(self.hwnd, WM_CLOSE, 0, 0) };
+            return;
+        }
+        // SAFETY: Restore the same workspace and its existing controls.
+        unsafe {
+            for control in self.workspace_controls() {
+                EnableWindow(control, 1);
+                ShowWindow(control, SW_SHOW);
+            }
+            ShowWindow(self.status, SW_SHOW);
+        }
+        self.layout_client();
+        self.controls();
+        unsafe { SetFocus(self.query) };
+    }
+
     fn layout(&self, width: i32, height: i32) {
+        if self.startup.active() {
+            self.startup.layout(width, height, self.stop);
+            return;
+        }
         let width = width.max(580);
         let height = height.max(480);
         let bottom = if self.appearance.settings_visible() {
@@ -357,6 +436,11 @@ impl View {
     }
 
     fn controls(&self) {
+        if self.startup.active() {
+            // SAFETY: Only cancellation is available during the startup worker.
+            unsafe { EnableWindow(self.stop, i32::from(self.task.is_some())) };
+            return;
+        }
         let scanning = self.task.as_ref().is_some_and(|task| {
             !matches!(
                 task.kind,
@@ -644,6 +728,12 @@ impl View {
     fn command(&mut self, wparam: usize) {
         let id = wparam & 0xffff;
         let notification = (wparam >> 16) & 0xffff;
+        if self.startup.active() {
+            if id == STOP && notification == 0 {
+                self.stop();
+            }
+            return;
+        }
         if self.appearance.command(id, notification) {
             self.sync_appearance_menu();
             return;
@@ -1051,7 +1141,9 @@ impl View {
                     {
                         self.invalidate_live();
                     }
-                    if !stale_scope && kind == TaskKind::GeneralScan && !cancelled {
+                    if self.startup.active() {
+                        self.startup.refresh(cancelled);
+                    } else if !stale_scope && kind == TaskKind::GeneralScan && !cancelled {
                         if let Some(progress) = &self.general_progress {
                             set_text(
                                 self.status,
@@ -1093,6 +1185,9 @@ impl View {
                         self.invalidate_live();
                     } else {
                         set_text(self.status, text::WORKER_ERROR);
+                    }
+                    if kind == TaskKind::GeneralScan && self.startup.active() {
+                        self.finish_startup();
                     }
                     self.controls();
                 }
@@ -1331,23 +1426,19 @@ pub fn run() {
             notice(text::WINDOW_ERROR);
             return;
         }
-        let Some(view) = View::new(hwnd, instance, nt::load_preferences()) else {
+        let Some(mut view) = View::new(hwnd, instance, nt::load_preferences()) else {
             DestroyWindow(hwnd);
             notice(text::WINDOW_ERROR);
             return;
         };
-        VIEW.with(|cell| *cell.borrow_mut() = Some(view));
         if SetTimer(hwnd, TIMER, 50, null()) == 0 {
             DestroyWindow(hwnd);
             notice(text::WINDOW_ERROR);
             return;
         }
-        ShowWindow(hwnd, 5);
-        VIEW.with(|cell| {
-            if let Some(view) = cell.borrow().as_ref() {
-                SetFocus(view.query);
-            }
-        });
+        view.begin_startup();
+        VIEW.with(|cell| *cell.borrow_mut() = Some(view));
+        ShowWindow(hwnd, SW_SHOW);
         let mut msg: Msg = std::mem::zeroed();
         loop {
             let result = GetMessageW(&mut msg, null_mut(), 0, 0);

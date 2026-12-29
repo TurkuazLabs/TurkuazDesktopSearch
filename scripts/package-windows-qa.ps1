@@ -145,8 +145,9 @@ QA-TEST-ONLY / İMZASIZ TEST PAKETİ
 2. turkuaz-desktop-search.exe dosyasını normal kullanıcı olarak açın.
    Yönetici olarak çalıştırmayın. Windows veya antivirüs uyarılarını atlamayın.
    Antivirüs uyarısı varsa çalıştırmayın; dosya adı, SHA-256 ve uyarıyı kaydedin.
-3. Doğrudan dosya adını yazın. İlk genel aramada erişilebilir yerel sabit
-   diskler sınırlı olarak dizinlenir; ilerleme gösterilir. Yeni dosyalar
+3. Açılışta erişilebilir yerel sabit diskler sınırlı olarak dizinlenir;
+   sade yükleme ekranı tamamlanınca dosya adını yazın. İptal veya hata
+   halinde ana pencereye dönülür. Yeni dosyalar
    için Yenile / Tara kullanın. Örnek: rapor ext:pdf veya *.xlsx
    Klasör seç… ile isteğe bağlı olarak arama alanını daraltın.
    Görünüm menüsünden tema, Araçlar menüsünden klasör ayarlarını seçin.

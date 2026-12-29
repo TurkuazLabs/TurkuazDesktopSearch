@@ -305,3 +305,62 @@ fn dark_canvas_reentrant_paint_and_result_reveal() {
     assert_eq!(get_text(view.status), text::REVEAL_FAILED);
     println!("TDS_RENDER_REVEAL=PASS shell_launch=NOT_RUN");
 }
+
+#[test]
+fn startup_index_prepares_before_workspace_and_reuses_catalogue() {
+    let fixture = Fixture::new();
+    fs::write(fixture.0.join("startup-fixture.txt"), b"fixture").unwrap();
+    let (_window, mut view) = hidden_window("TdsStartupReadyFixture");
+    view.general_fixture_roots = Some(vec![fixture.0.clone()]);
+    view.begin_startup();
+    assert!(view.startup.active());
+    assert!(view
+        .task
+        .as_ref()
+        .is_some_and(|t| t.kind == TaskKind::GeneralScan));
+    assert_eq!(unsafe { IsWindowEnabled(view.query) }, 0);
+    // A posted command cannot switch scope during startup.
+    view.command(menu::NETWORK);
+    view.command(menu::BROWSE);
+    assert!(!view.allow_network);
+    assert!(view.general_mode());
+    wait_until(&mut view, |v| !v.startup.active());
+    assert_eq!(view.general.as_ref().unwrap().indexed(), 1);
+    assert_eq!(rows(&view), 0);
+    assert_eq!(unsafe { IsWindowEnabled(view.query) }, 1);
+    view.menu.assert_layout();
+    let prepared = view.general.clone().unwrap();
+    set_text(view.query, "startup-fixture");
+    view.query_changed();
+    wait_until(&mut view, |v| v.task.is_none() && v.pending.is_none());
+    assert_eq!(rows(&view), 1);
+    assert!(Arc::ptr_eq(&prepared, view.general.as_ref().unwrap()));
+    println!("TDS_STARTUP_READY=PASS");
+}
+
+#[test]
+fn startup_cancel_and_unavailable_restore_workspace_without_results() {
+    let fixture = Fixture::new();
+    fs::write(fixture.0.join("cancel-fixture.txt"), b"fixture").unwrap();
+    let (_window, mut view) = hidden_window("TdsStartupCancelFixture");
+    view.general_fixture_roots = Some(vec![fixture.0.clone()]);
+    view.begin_startup();
+    assert!(view.startup.active());
+    view.command(STOP);
+    wait_until(&mut view, |v| !v.startup.active());
+    assert!(view.general.is_none());
+    assert_eq!(rows(&view), 0);
+    assert_eq!(get_text(view.status), text::CANCELLED);
+    assert_eq!(unsafe { IsWindowEnabled(view.query) }, 1);
+    view.menu.assert_layout();
+
+    view.general_fixture_roots = Some(Vec::new());
+    view.begin_startup();
+    wait_until(&mut view, |v| !v.startup.active());
+    assert!(view.general.is_none());
+    assert_eq!(rows(&view), 0);
+    assert_eq!(get_text(view.status), text::GENERAL_UNAVAILABLE);
+    assert_eq!(unsafe { IsWindowEnabled(view.query) }, 1);
+    view.menu.assert_layout();
+    println!("TDS_STARTUP_FAILURE=PASS");
+}

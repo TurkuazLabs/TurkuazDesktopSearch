@@ -275,6 +275,8 @@ impl Drop for Owned {
 
 pub struct Menu {
     hwnd: Hwnd,
+    root: Handle,
+    detached: bool,
     file: Handle,
     view: Handle,
     tools: Handle,
@@ -337,9 +339,12 @@ impl Menu {
         if unsafe { SetMenu(hwnd, root.0) } == 0 {
             return None;
         }
+        let attached = root.0;
         root.0 = null_mut();
         Some(Self {
             hwnd,
+            root: attached,
+            detached: false,
             file,
             view,
             tools,
@@ -347,6 +352,21 @@ impl Menu {
             methods,
             cache,
         })
+    }
+
+    /// Temporarily detach the existing menu; ownership remains here until restored.
+    pub fn set_visible(&mut self, visible: bool) -> bool {
+        if visible != self.detached {
+            return true;
+        }
+        let handle = if visible { self.root } else { null_mut() };
+        // SAFETY: Menu and window belong to the same live UI thread.
+        if unsafe { SetMenu(self.hwnd, handle) } == 0 {
+            return false;
+        }
+        self.detached = !visible;
+        unsafe { DrawMenuBar(self.hwnd) };
+        true
     }
 
     pub fn appearance(&self, selection: usize, method: usize, settings: bool) {
@@ -438,6 +458,15 @@ impl Menu {
     pub fn theme_checked(&self, id: usize) -> bool {
         // SAFETY: Live fixture submenu and valid command ID.
         unsafe { GetMenuState(self.themes, id as u32, 0) & MF_CHECKED != 0 }
+    }
+}
+
+impl Drop for Menu {
+    fn drop(&mut self) {
+        if self.detached {
+            // SAFETY: Only a detached menu is still owned by this guard.
+            unsafe { DestroyMenu(self.root) };
+        }
     }
 }
 
