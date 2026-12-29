@@ -51,3 +51,9 @@ Do not label the candidate production-ready from CI alone. Test packaging may pr
 ## P0.13 security finding and startup scope review
 
 TDS-SEC-013 (medium, maintainer): general drive enumeration could be followed by a remap to a nonfixed local drive before SourceSession::open, which formerly performed directory identity I/O before checking the Fixed class. General-only open now rejects nonfixed types before identity I/O, with no network opt-in. Source identity is still checked before/after worker operations; path-based checks cannot guarantee atomic remap/reparse/ACL safety. Tests exercise denied network before filesystem identity, pre-cancellation, and existing drive admission / replacement coverage. Old native and portable boundaries are retained: current normal token, no raw-volume dependency, no file-content reads in indexing, no default cache write, no elevation/service/telemetry. No binary mutation or packaging change is intended to evade detections. Kaspersky incident remains open, exact detected device hash unknown, no execution/distribution clearance. See docs/windows-qa-package.md.
+
+## P0.15 - Dosya erisim sinirlari
+
+- TDS-SEC-015 (orta): Windows aygit adlari ve gecersiz bilesenler daha once sonuc asamasinda elenebiliyordu. Secili klasor, genel tarama ve canli degisiklik isleme artik girdiyi alt yol erisiminden once dogrular. Genel tarama atlanan girdilerde kapsam eksigini bildirir. Unix sentetik testinde gecersiz klasorun altina inilmez.
+- TDS-SEC-016 (orta): Son dosya kontrol ve acma arasinda baglantiya donusebilir. Windows okuma yetkisi kontrolu son baglantiyi izlemeden acilan nesnenin turunu denetler. Normal dosya ve ayni dosyaya baglanti ayri sinanir. Ust klasor degisimi ve daha sonraki Explorer islemleri icin atomiklik garantisi yoktur.
+- Bu bulgular Kaspersky tespitinin nedenini kanitlamaz. Cihazdaki dosyanin SHA-256 degeri bilinmiyor. Calistirma ve dagitim onayi yok.

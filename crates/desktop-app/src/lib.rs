@@ -10,6 +10,7 @@
 
 #![forbid(unsafe_code)]
 
+mod access;
 mod changes;
 mod results;
 mod snapshot;
@@ -21,7 +22,7 @@ pub use results::{
 pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};
 pub use turkuaz_search_core::CaseMode;
 
-use std::fs::{self, File, Metadata};
+use std::fs::{self, Metadata};
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use turkuaz_search_core::{MatchVisit, RelativePathError, RelativePaths, SearchIndex};
@@ -229,6 +230,10 @@ impl FolderIndex {
                 stats.skipped += 1;
                 continue;
             };
+            if !access::admitted_name(&entry.file_name()) {
+                stats.skipped += 1;
+                continue;
+            }
             let path = entry.path();
             let Ok(metadata) = plain_path_metadata(&path) else {
                 stats.skipped += 1;
@@ -356,6 +361,11 @@ impl FolderIndex {
                     partial = true;
                     continue;
                 };
+                if !access::admitted_name(&entry.file_name()) {
+                    stats.skipped += 1;
+                    partial = true;
+                    continue;
+                }
                 let Ok(metadata) = entry.metadata() else {
                     stats.skipped += 1;
                     partial = true;
@@ -467,8 +477,8 @@ impl FolderIndex {
                     return false;
                 }
                 examined += 1;
-                if let Some(entry_kind) = self.visible(path, kind) {
-                    if let Some(relative) = results::relative_units(&self.root, path) {
+                if let Some(relative) = results::relative_units(&self.root, path) {
+                    if let Some(entry_kind) = self.visible(path, kind) {
                         if relative.len() > RESULT_UNIT_LIMIT - paths.total_units() {
                             return false;
                         }
@@ -535,7 +545,7 @@ impl FolderIndex {
         if metadata.is_dir() {
             (kind != EntryFilter::Files && fs::read_dir(path).is_ok()).then_some(EntryKind::Folder)
         } else {
-            (kind != EntryFilter::Folders && metadata.is_file() && File::open(path).is_ok())
+            (kind != EntryFilter::Folders && metadata.is_file() && access::readable_file(path))
                 .then_some(EntryKind::File)
         }
     }
@@ -565,6 +575,53 @@ mod tests {
     impl Drop for Fixture {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn read_probe_requires_an_existing_regular_file() {
+        let fixture = Fixture::new();
+        let file = fixture.0.join("probe.txt");
+        assert!(!access::readable_file(&fixture.0));
+        assert!(!access::readable_file(&file));
+        fs::write(&file, b"fixture").unwrap();
+        assert!(access::readable_file(&file));
+        fs::remove_file(&file).unwrap();
+        assert!(!access::readable_file(&file));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn read_probe_rejects_link_to_readable_file() {
+        let fixture = Fixture::new();
+        let target = fixture.0.join("target.txt");
+        let link = fixture.0.join("link.txt");
+        fs::write(&target, b"fixture").unwrap();
+        assert!(access::readable_file(&target));
+        std::os::windows::fs::symlink_file(&target, &link).unwrap();
+        assert!(!access::readable_file(&link));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn ambiguous_entries_never_enter_either_catalogue() {
+        let fixture = Fixture::new();
+        let denied = fixture.0.join("NUL.txt");
+        fs::create_dir(&denied).unwrap();
+        fs::write(denied.join("hidden.txt"), b"fixture").unwrap();
+        fs::write(fixture.0.join("file:stream"), b"fixture").unwrap();
+        fs::write(fixture.0.join("ordinary.txt"), b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let progress = AtomicUsize::new(0);
+        let scoped = FolderIndex::scan(&fixture.0, &cancel).unwrap();
+        let (general, partial) =
+            FolderIndex::scan_general(&fixture.0, &cancel, 10, 4096, &progress).unwrap();
+        assert!(partial);
+        assert_eq!(progress.load(Ordering::Relaxed), 3);
+        for index in [scoped, general] {
+            assert_eq!(index.stats().indexed, 1);
+            assert_eq!(index.stats().skipped, 2);
+            assert_eq!(index.search("ordinary", &cancel).len(), 1);
         }
     }
 

@@ -216,7 +216,11 @@ impl Work<'_> {
                 return Err(ChangeError::RefreshRequired);
             }
             self.visited += 1;
-            let path = entry.map_err(io_error)?.path();
+            let entry = entry.map_err(io_error)?;
+            if !super::access::admitted_name(&entry.file_name()) {
+                continue;
+            }
+            let path = entry.path();
             if !no_reparse(parent) {
                 return Err(ChangeError::RefreshRequired);
             }
