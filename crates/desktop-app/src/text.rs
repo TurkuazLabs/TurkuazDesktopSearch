@@ -13,7 +13,8 @@ pub const START: &str = "&Yenile / Tara";
 pub const BROWSE: &str = "Klasör seç…";
 pub const GENERAL: &str = "Genel arama";
 pub const STOP: &str = "İ&ptal";
-pub const INITIAL: &str = "Dosya adı yazın veya genel indeksi yeniden hazırlamak için Yenile kullanın.";
+pub const INITIAL: &str =
+    "Dosya adı yazın veya genel indeksi yeniden hazırlamak için Yenile kullanın.";
 pub const LOADING_FRAMES: [&str; 3] = [
     "Arama hazırlanıyor.",
     "Arama hazırlanıyor..",
