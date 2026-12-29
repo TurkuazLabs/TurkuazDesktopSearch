@@ -42,7 +42,8 @@ const SOURCE_MODE: usize = 109;
 const SOURCE_POLL: Duration = Duration::from_secs(2);
 const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 const TIMER: usize = 1;
-const DEBOUNCE: Duration = Duration::from_millis(200);
+// Short input pause; one cancellable worker still bounds overlapping requests.
+const DEBOUNCE: Duration = Duration::from_millis(100);
 
 enum Reply {
     Scan(Result<WatchedScan, ScanError>),

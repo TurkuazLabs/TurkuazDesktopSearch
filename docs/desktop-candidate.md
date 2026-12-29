@@ -82,7 +82,7 @@ No private standard document or runtime network lookup is required.
   privileged path authorization are prerequisites to wider publication.
 - Cancellation is cooperative between filesystem operations, not a promise
   to interrupt blocked I/O. Only one background task is active at a time.
-  A 200 ms query debounce limits work; the path-mode performance is not the
+  A 100 ms query debounce limits work; the path-mode performance is not the
   compact NTFS synthetic benchmark.
 
 P0.06a implements a bounded folder snapshot codec. P0.06b adds optional current-user encrypted storage on the existing window, with three modes: memory only (default), use saved index or scan, and refresh from disk. Remove saved cache deletes only the application snapshot, not the in-memory index or searched files. Cached candidate counts are marked stale; paths added while closed may be missing until refresh. P0.06c tracks the explicitly selected scope after Tara, reconciling dirty directories and rerunning the current query without walking unchanged descendant trees. If notification continuity is lost or a bounded reconcile fails, clear results and require Tara again. Tracking unavailable at startup is reported; manual scan mode remains usable.
