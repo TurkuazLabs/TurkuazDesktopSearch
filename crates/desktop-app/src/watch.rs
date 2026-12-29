@@ -6,7 +6,8 @@
 // Aciklama: P0.06c overlapped watcher, iptal ve kayip bildirim kapisi.
 // Bagimli Oldugu Katman: Win32 | Folder Catalogue
 
-use crate::cache_store::{self, CacheMode, ScanOutcome};
+use crate::cache_store::{self, CacheMode, CacheStatus, ScanOutcome};
+use crate::source::{SourceKind, SourceSession};
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
@@ -21,7 +22,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::{
     decode_notifications, ChangeError, DirtyBatch, FolderIndex, ScanError, SnapshotBinding,
-    NOTIFY_BYTES,
+    ScopedSearchResults, SearchError, SearchRequest, NOTIFY_BYTES,
 };
 
 const LIST_DIRECTORY: u32 = 1;
@@ -299,9 +300,33 @@ impl Watcher {
 pub struct WatchedScan {
     pub outcome: ScanOutcome,
     pub watcher: Option<Watcher>,
+    pub source: SourceSession,
 }
 
-pub fn scan(root: &Path, mode: CacheMode, cancel: &AtomicBool) -> Result<WatchedScan, ScanError> {
+pub fn scan(
+    root: &Path,
+    mode: CacheMode,
+    allow_network: bool,
+    cancel: &AtomicBool,
+) -> Result<WatchedScan, ScanError> {
+    let source = SourceSession::open(root, allow_network, cancel)?;
+    if source.transient_only() {
+        let index = if source.kind == SourceKind::Network {
+            FolderIndex::scan_network(root, cancel)?
+        } else {
+            FolderIndex::scan(root, cancel)?
+        };
+        source.verify(root, cancel)?;
+        return Ok(WatchedScan {
+            outcome: ScanOutcome {
+                index,
+                cache: CacheStatus::Disabled,
+                binding: None,
+            },
+            watcher: None,
+            source,
+        });
+    }
     let watcher = Watcher::start(root, cancel).ok();
     let outcome = cache_store::scan(root, mode, cancel)?;
     if watcher.as_ref().is_some_and(|watch| {
@@ -312,7 +337,33 @@ pub fn scan(root: &Path, mode: CacheMode, cancel: &AtomicBool) -> Result<Watched
     }) {
         return Err(ScanError::UnreadableRoot);
     }
-    Ok(WatchedScan { outcome, watcher })
+    source.verify(root, cancel)?;
+    Ok(WatchedScan { outcome, watcher, source })
+}
+
+pub fn search(
+    index: &FolderIndex,
+    binding: Option<SnapshotBinding>,
+    source: Option<SourceSession>,
+    request: &SearchRequest,
+    cancel: &AtomicBool,
+) -> Result<ScopedSearchResults, SearchError> {
+    let verify = || {
+        if let Some(source) = source {
+            source.verify(index.root(), cancel).map_err(|error| {
+                if error == ScanError::Cancelled {
+                    SearchError::Cancelled
+                } else {
+                    SearchError::Unavailable
+                }
+            })?;
+        }
+        Ok(())
+    };
+    verify()?;
+    let results = cache_store::search(index, binding, request, cancel)?;
+    verify()?;
+    Ok(results)
 }
 
 pub fn reconcile(

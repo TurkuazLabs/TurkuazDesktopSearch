@@ -184,16 +184,20 @@ pub fn normal_token() -> bool {
     }
 }
 
-pub fn fixed_drive(path: &Path) -> bool {
+pub fn disk_drive_type(path: &Path) -> Option<u32> {
     let Some(Component::Prefix(prefix)) = path.components().next() else {
-        return false;
+        return None;
     };
     let Prefix::Disk(letter) = prefix.kind() else {
-        return false;
+        return None;
     };
     let root = [u16::from(letter), u16::from(b':'), u16::from(b'\\'), 0];
     // SAFETY: root is a null-terminated drive root.
-    unsafe { GetDriveTypeW(root.as_ptr()) == 3 }
+    Some(unsafe { GetDriveTypeW(root.as_ptr()) })
+}
+
+pub fn fixed_drive(path: &Path) -> bool {
+    disk_drive_type(path) == Some(3)
 }
 
 pub fn child(

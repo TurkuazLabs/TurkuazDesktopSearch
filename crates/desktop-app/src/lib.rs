@@ -34,6 +34,7 @@ const DEPTH_LIMIT: usize = 64;
 #[derive(Debug, PartialEq, Eq)]
 pub enum ScanError {
     InvalidRoot,
+    NetworkDisabled,
     UnreadableRoot,
     Cancelled,
     Limit,
@@ -65,29 +66,57 @@ fn is_reparse(metadata: &Metadata) -> bool {
     }
 }
 
-fn normal_root(root: &Path) -> bool {
-    if !root.is_absolute() {
-        return false;
+/// Lexical classification only. Never contacts a drive or server.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum RootShape {
+    Disk,
+    Network,
+}
+
+pub fn root_shape(root: &Path) -> Option<RootShape> {
+    if !root.is_absolute()
+        || root.components().any(|part| matches!(part, Component::ParentDir))
+    {
+        return None;
     }
     #[cfg(windows)]
     {
-        use std::path::Prefix;
-        if !matches!(
-            root.components().next(),
-            Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_))
-        ) {
-            return false;
-        }
         use std::os::windows::ffi::OsStrExt;
+        use std::path::Prefix;
+        use turkuaz_search_core::valid_windows_component;
+
+        let valid = |name: &std::ffi::OsStr| {
+            valid_windows_component(&name.encode_wide().collect::<Vec<_>>())
+        };
+        let Component::Prefix(prefix) = root.components().next()? else {
+            return None;
+        };
+        let shape = match prefix.kind() {
+            Prefix::Disk(_) => RootShape::Disk,
+            Prefix::UNC(server, share)
+                if valid(server)
+                    && valid(share)
+                    && !["IPC$", "PIPE", "MAILSLOT"].iter().any(|name| share.eq_ignore_ascii_case(std::ffi::OsStr::new(name))) =>
+            {
+                RootShape::Network
+            }
+            _ => return None,
+        };
         if root.components().any(|part| {
-            matches!(part, Component::Normal(name) if name.encode_wide().any(|unit| unit == b':' as u16))
+            matches!(part, Component::Normal(name) if name.encode_wide().any(|unit| unit == b':' as u16 || unit == 0))
         }) {
-            return false;
+            return None;
         }
+        Some(shape)
     }
-    !root
-        .components()
-        .any(|part| matches!(part, Component::ParentDir))
+    #[cfg(not(windows))]
+    {
+        Some(RootShape::Disk)
+    }
+}
+
+fn normal_root(root: &Path) -> bool {
+    root_shape(root).is_some()
 }
 
 // Reject links/reparse points on every component, including the selected root.
@@ -117,11 +146,30 @@ impl FolderIndex {
         Self::scan_with_limit(root, cancel, ENTRY_LIMIT)
     }
 
+    /// The desktop worker admits network scopes only after explicit opt-in.
+    pub fn scan_network(root: &Path, cancel: &AtomicBool) -> Result<Self, ScanError> {
+        Self::scan_admitted(root, cancel, ENTRY_LIMIT, true)
+    }
+
     fn scan_with_limit(root: &Path, cancel: &AtomicBool, limit: usize) -> Result<Self, ScanError> {
+        Self::scan_admitted(root, cancel, limit, false)
+    }
+
+    fn scan_admitted(
+        root: &Path,
+        cancel: &AtomicBool,
+        limit: usize,
+        allow_network: bool,
+    ) -> Result<Self, ScanError> {
         if cancelled(cancel) {
             return Err(ScanError::Cancelled);
         }
-        if !normal_root(root) || !no_reparse(root) {
+        match root_shape(root) {
+            None => return Err(ScanError::InvalidRoot),
+            Some(RootShape::Network) if !allow_network => return Err(ScanError::NetworkDisabled),
+            _ => {}
+        }
+        if !no_reparse(root) {
             return Err(ScanError::InvalidRoot);
         }
         let canonical_root = fs::canonicalize(root).map_err(|_| ScanError::UnreadableRoot)?;
@@ -572,5 +620,37 @@ mod tests {
             index.search_request(&request, &AtomicBool::new(true)),
             Err(SearchError::Cancelled)
         ));
+    }
+}
+
+#[cfg(all(test, windows))]
+mod root_shape_tests {
+    use super::*;
+
+    #[test]
+    fn ordinary_unc_requires_explicit_admission_without_access() {
+        let unc = Path::new(r"\\example.invalid\documents\reports");
+        assert_eq!(root_shape(unc), Some(RootShape::Network));
+        assert_eq!(
+            FolderIndex::scan(unc, &AtomicBool::new(false)).err(),
+            Some(ScanError::NetworkDisabled)
+        );
+    }
+
+    #[test]
+    fn device_namespaces_special_shares_and_traversal_are_rejected() {
+        for raw in [
+            r"\\.\C:\",
+            r"\\?\UNC\example.invalid\documents",
+            r"\\example.invalid\IPC$",
+            r"\\example.invalid\pipe",
+            r"\\example.invalid\documents\..\other",
+            r"\\example.invalid\documents\file:stream",
+            r"C:relative",
+            r"C:\file:stream",
+        ] {
+            assert_eq!(root_shape(Path::new(raw)), None, "{raw}");
+        }
+        assert_eq!(root_shape(Path::new(r"E:\documents")), Some(RootShape::Disk));
     }
 }

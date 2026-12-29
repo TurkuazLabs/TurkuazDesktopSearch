@@ -6,7 +6,7 @@
 // Aciklama: P0.06a yalniz bellek ici kodlama; diske yazmadan once kullanici korumasi gerekir.
 // Bagimli Oldugu Katman: Scoped Folder Catalogue | Search Core
 
-use super::{cancelled, no_reparse, normal_root, results, FolderIndex, ScanStats, ENTRY_LIMIT};
+use super::{cancelled, no_reparse, results, root_shape, FolderIndex, RootShape, ScanStats, ENTRY_LIMIT};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
@@ -85,7 +85,7 @@ fn scope_units(path: &Path) -> Result<Vec<u16>, SnapshotError> {
 }
 
 fn verified_scope(root: &Path) -> Result<std::path::PathBuf, SnapshotError> {
-    if !normal_root(root) || !no_reparse(root) {
+    if root_shape(root) != Some(RootShape::Disk) || !no_reparse(root) {
         return Err(SnapshotError::InvalidScope);
     }
     let canonical = fs::canonicalize(root).map_err(|_| SnapshotError::Unavailable)?;
