@@ -24,11 +24,12 @@ pub use relative::{
     PATH_SEPARATOR,
 };
 
+use query::NameKeys;
 use std::path::{Path, PathBuf};
 
 struct Entry {
     path: PathBuf,
-    folded_name: String,
+    keys: NameKeys,
 }
 
 /// A caller-populated, insertion-ordered file-name index.
@@ -53,8 +54,8 @@ impl SearchIndex {
         let Some(name) = path.file_name() else {
             return false;
         };
-        let folded_name = name.to_string_lossy().to_lowercase();
-        self.entries.push(Entry { path, folded_name });
+        let keys = NameKeys::new(&name.to_string_lossy());
+        self.entries.push(Entry { path, keys });
         true
     }
 
@@ -124,7 +125,7 @@ impl SearchIndex {
             if ordinal % 256 == 0 && cancelled() {
                 return MatchVisit::Cancelled;
             }
-            if query.matches(&entry.path, &entry.folded_name) && !visit(&entry.path) {
+            if query.matches(&entry.path, &entry.keys) && !visit(&entry.path) {
                 return MatchVisit::Stopped;
             }
         }
@@ -154,7 +155,7 @@ impl SearchIndex {
             if ordinal % 256 == 0 && cancelled() {
                 return MatchVisit::Cancelled;
             }
-            if entry.folded_name.contains(&folded) && !visit(&entry.path) {
+            if entry.keys.unicode().contains(&folded) && !visit(&entry.path) {
                 return MatchVisit::Stopped;
             }
         }

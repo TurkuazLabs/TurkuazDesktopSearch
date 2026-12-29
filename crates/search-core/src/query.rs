@@ -52,6 +52,44 @@ enum Term {
     Glob(String),
 }
 
+// @dev-id TDS-QUERY-003
+// @purpose Prepare Unicode and Turkish keys once when a path is indexed.
+// @reason Avoid converting Windows UTF-16 names and folding them on every Turkish query.
+// @contract Keep one boxed UTF-8 buffer; append a Turkish variant only when different.
+pub(crate) struct NameKeys {
+    bytes: Box<str>,
+    unicode_len: usize,
+}
+
+impl NameKeys {
+    pub(crate) fn new(name: &str) -> Self {
+        let mut text = CaseMode::Unicode.fold(name);
+        let unicode_len = text.len();
+        if name.contains('I') || name.contains('İ') {
+            let turkish = CaseMode::Turkish.fold(name);
+            if turkish != text {
+                text.push_str(&turkish);
+            }
+        }
+        Self {
+            bytes: text.into_boxed_str(),
+            unicode_len,
+        }
+    }
+
+    pub(crate) fn unicode(&self) -> &str {
+        &self.bytes[..self.unicode_len]
+    }
+
+    fn turkish(&self) -> &str {
+        if self.unicode_len == self.bytes.len() {
+            self.unicode()
+        } else {
+            &self.bytes[self.unicode_len..]
+        }
+    }
+}
+
 /// Compiled name predicate, independent of filesystem access and entry type.
 /// The caller must enforce file-only semantics for an extension filter.
 pub struct NameQuery {
@@ -173,29 +211,19 @@ impl NameQuery {
         !self.extensions.is_empty()
     }
 
-    pub(crate) fn matches(&self, path: &Path, folded_name: &str) -> bool {
+    pub(crate) fn matches(&self, path: &Path, keys: &NameKeys) -> bool {
         if self.is_empty() {
             return false;
         }
         let name = match self.case {
-            CaseMode::Unicode => Cow::Borrowed(folded_name),
+            CaseMode::Unicode => Cow::Borrowed(keys.unicode()),
             CaseMode::Sensitive => {
                 let Some(name) = path.file_name() else {
                     return false;
                 };
                 name.to_string_lossy()
             }
-            CaseMode::Turkish => {
-                let Some(original) = path.file_name() else {
-                    return false;
-                };
-                let original = original.to_string_lossy();
-                if original.contains('I') || original.contains('İ') {
-                    Cow::Owned(self.case.fold(&original))
-                } else {
-                    Cow::Borrowed(folded_name)
-                }
-            }
+            CaseMode::Turkish => Cow::Borrowed(keys.turkish()),
         };
         if !self.extensions.is_empty() {
             let Some((stem, extension)) = name.rsplit_once('.') else {

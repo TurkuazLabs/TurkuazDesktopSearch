@@ -60,11 +60,9 @@ file suffix or persisted as an access grant.
 
 Limits: 512 UTF-16 query units, 16 tokens, one extension list with at most 16
 alternatives (32 UTF-16 units per extension). Queries are compiled once;
-existing Unicode folded names are reused. Common simple glob shapes use
+Unicode and optional distinct Turkish keys are built once and stored in a single boxed UTF-8 buffer per path. Existing Unicode and Turkish queries reuse their respective precomputed keys. Common simple glob shapes use
 prefix/suffix/contains fast paths; general wildcard matching is iterative,
-without regex compilation or recursive/exponential backtracking. Turkish
-matching may fold the name on demand and sensitive matching obtains its
-original name. The current path index remains insertion-ordered and scans
+without regex compilation or recursive/exponential backtracking. Sensitive matching obtains its original name on demand. Storing the optional Turkish variant adds key bytes for affected filenames; real peak memory and indexing costs remain to be measured. The current path index remains insertion-ordered and scans
 its in-memory entries; more advanced modes are not necessarily as fast as
 the compact NTFS synthetic benchmark.
 

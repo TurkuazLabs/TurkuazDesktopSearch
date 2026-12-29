@@ -13,7 +13,7 @@ use std::path::PathBuf;
 fn matches(text: &str, case: CaseMode, name: &str) -> bool {
     NameQuery::parse(text, case)
         .unwrap()
-        .matches(Path::new(name), &name.to_lowercase())
+        .matches(Path::new(name), &NameKeys::new(name))
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn and_terms_and_quoted_phrase_match_only_filename() {
     ));
     assert!(!NameQuery::parse("ancestor", CaseMode::Unicode)
         .unwrap()
-        .matches(Path::new("ancestor/photo.jpg"), "photo.jpg"));
+        .matches(Path::new("ancestor/photo.jpg"), &NameKeys::new("photo.jpg")));
 }
 
 #[test]
@@ -61,6 +61,20 @@ fn turkish_case_equivalence_is_not_accent_stripping() {
     assert!(!matches("PDF", CaseMode::Sensitive, "a.pdf"));
     assert!(matches("ext:PDF", CaseMode::Sensitive, "a.PDF"));
     assert!(!matches("ext:PDF", CaseMode::Sensitive, "a.pdf"));
+}
+
+#[test]
+fn turkish_keys_are_prepared_only_when_different() {
+    let shared = NameKeys::new("Çözüm.pdf");
+    assert_eq!(shared.unicode(), shared.turkish());
+    assert_eq!(shared.bytes.len(), shared.unicode_len);
+    let distinct = NameKeys::new("IŞIK-İSTANBUL");
+    assert_eq!(distinct.unicode(), "işik-i\u{307}stanbul");
+    assert_eq!(distinct.turkish(), "ışık-istanbul");
+    assert_eq!(
+        distinct.bytes.len(),
+        distinct.unicode().len() + distinct.turkish().len()
+    );
 }
 
 #[test]
