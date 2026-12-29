@@ -33,7 +33,8 @@ signature, exhaustive OS/toolchain SBOM, or clean-device runtime acceptance.
 - Type a filename without selecting a folder; observe general scan progress, partial coverage and results across accessible local fixed drives. Select a synthetic local folder using the native picker; verify exact names, Turkish case, filters,
   open/navigation actions where available, live create/rename/delete, and
   refresh. Check native menu commands, settings panel and picker cancellation. Check network opt-in and removable drive behavior separately.
-- Check theme, DPI, closing and reopening; verify optional cache removal.
+- Check light/dark/Turkuaz at 100/125/150% DPI, app canvas, menus and popups, combobox choices, labels, buttons (disabled/focus/selected), row glyphs and selection. Note OS-managed chrome, scrollbars and picker separately. Check closing and reopening; verify optional cache removal.
+- Select a synthetic file and folder; use Klasorunde goster and double-click. Explorer should select the item without executing or opening it. Delete/rename a selected item before invoking the action and verify refusal. Actual Explorer launch is not part of automated hidden-window CI.
   Appearance and explicit cache may use per-user application data.
 - Record device/OS, exact commit, measured latency and observed failures.
   General mode is bounded and memory-only; raw whole-volume NTFS search is not a GUI capability of this candidate.

@@ -51,3 +51,10 @@ No third-party crate dependencies; the desktop executable uses the Windows syste
 ## License
 
 Project-authored source code and build configurations are licensed under the [Mozilla Public License 2.0 (MPL-2.0)](LICENSE). Modifications to MPL-covered source files distributed to recipients remain under MPL-2.0. Independent modules and third-party material retain their respective terms. Trademark rights are not granted by this license. No production release is available.
+
+### P0.12 - Theme and result navigation candidate
+
+- Neutral light/dark surfaces with blue selection; Turkuaz remains separate.
+- Native paint state is independent of view/event borrowing. Native owner-drawn menu, buttons, combo choices and two-column result rows share theme roles.
+- Select a row and use **Klasöründe göster**, the File menu, or double-click. The worker rechecks the same authorized search; Explorer selects the result without opening the document. Generic file/folder glyphs do not access file associations.
+- Interactive Windows 10/11 appearance, DPI, system-managed title bar/scrollbar/picker and actual Explorer launch still require physical-device QA.

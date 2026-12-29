@@ -15,7 +15,7 @@ mod results;
 mod snapshot;
 pub mod theme;
 pub use changes::{decode_notifications, ChangeError, DirtyBatch, MAX_CHANGES, NOTIFY_BYTES};
-pub use results::{EntryFilter, ScopedSearchResults, SearchError, SearchRequest};
+pub use results::{DisplayRow, EntryFilter, EntryKind, ScopedSearchResults, SearchError, SearchRequest};
 pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};
 pub use turkuaz_search_core::CaseMode;
 
@@ -454,6 +454,7 @@ impl FolderIndex {
             return Err(SearchError::Unavailable);
         }
         let mut paths = RelativePaths::default();
+        let mut kinds = Vec::new();
         let mut examined = 0;
         let mut failed = false;
         let outcome = self.index.visit_query(
@@ -464,13 +465,14 @@ impl FolderIndex {
                     return false;
                 }
                 examined += 1;
-                if self.visible(path, kind) {
+                if let Some(entry_kind) = self.visible(path, kind) {
                     if let Some(relative) = results::relative_units(&self.root, path) {
                         if relative.len() > RESULT_UNIT_LIMIT - paths.total_units() {
                             return false;
                         }
                         match paths.try_push(relative) {
-                            Ok(()) | Err(RelativePathError::InvalidPath) => {}
+                            Ok(()) => kinds.push(entry_kind),
+                            Err(RelativePathError::InvalidPath) => {}
                             Err(RelativePathError::Limit) => return false,
                             Err(RelativePathError::Allocation) => {
                                 failed = true;
@@ -495,6 +497,7 @@ impl FolderIndex {
             self.root.clone(),
             request.clone(),
             paths,
+            kinds,
             outcome == MatchVisit::Stopped,
         ))
     }
@@ -507,32 +510,31 @@ impl FolderIndex {
             .unwrap_or_default()
     }
 
-    fn visible(&self, path: &Path, kind: EntryFilter) -> bool {
+    fn visible(&self, path: &Path, kind: EntryFilter) -> Option<EntryKind> {
         if !path.starts_with(&self.root) || !no_reparse(path) || !within(path, &self.canonical_root)
         {
-            return false;
+            return None;
         }
-        let Some(parent) = path.parent() else {
-            return false;
-        };
+        let parent = path.parent()?;
         // Require directory-list access from the selected root through the parent.
         if parent
             .ancestors()
             .take_while(|p| p.starts_with(&self.root))
             .any(|dir| fs::read_dir(dir).is_err())
         {
-            return false;
+            return None;
         }
         let Ok(metadata) = fs::symlink_metadata(path) else {
-            return false;
+            return None;
         };
         if is_reparse(&metadata) {
-            return false;
+            return None;
         }
         if metadata.is_dir() {
-            kind != EntryFilter::Files && fs::read_dir(path).is_ok()
+            (kind != EntryFilter::Files && fs::read_dir(path).is_ok()).then_some(EntryKind::Folder)
         } else {
-            kind != EntryFilter::Folders && metadata.is_file() && File::open(path).is_ok()
+            (kind != EntryFilter::Folders && metadata.is_file() && File::open(path).is_ok())
+                .then_some(EntryKind::File)
         }
     }
 }

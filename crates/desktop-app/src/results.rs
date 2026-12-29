@@ -93,6 +93,18 @@ impl SearchRequest {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum EntryKind {
+    File,
+    Folder,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct DisplayRow {
+    pub path: PathBuf,
+    pub kind: EntryKind,
+}
+
 /// Owned result of the existing local folder backend, with its captured scope.
 /// The common path type is structural, not a privilege or identity proof.
 /// No public constructor accepts arbitrary backend messages.
@@ -100,6 +112,7 @@ pub struct ScopedSearchResults {
     root: PathBuf,
     request: SearchRequest,
     paths: RelativePaths,
+    kinds: Vec<EntryKind>,
     limited: bool,
 }
 
@@ -108,12 +121,14 @@ impl ScopedSearchResults {
         root: PathBuf,
         request: SearchRequest,
         paths: RelativePaths,
+        kinds: Vec<EntryKind>,
         limited: bool,
     ) -> Self {
         Self {
             root,
             request,
             paths,
+            kinds,
             limited,
         }
     }
@@ -126,6 +141,24 @@ impl ScopedSearchResults {
 
     pub fn relative_paths(&self) -> &[Vec<u16>] {
         self.paths.paths()
+    }
+
+    pub fn display_rows_for_request(
+        &self,
+        root: &Path,
+        request: &SearchRequest,
+    ) -> Option<Vec<DisplayRow>> {
+        let paths = self.display_for_request(root, request)?;
+        if paths.len() != self.kinds.len() {
+            return None;
+        }
+        Some(
+            paths
+                .into_iter()
+                .zip(self.kinds.iter().copied())
+                .map(|(path, kind)| DisplayRow { path, kind })
+                .collect(),
+        )
     }
 
     /// Rebind whole relative rows only to the current selected scope/query.

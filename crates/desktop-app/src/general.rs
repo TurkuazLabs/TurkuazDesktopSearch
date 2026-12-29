@@ -14,7 +14,7 @@ use crate::{
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use turkuaz_desktop_search::{FolderIndex, ScanError, SearchError, SearchRequest, RESULT_LIMIT};
+use turkuaz_desktop_search::{DisplayRow, FolderIndex, ScanError, SearchError, SearchRequest, RESULT_LIMIT};
 
 const TOTAL_ENTRIES: usize = 1_000_000;
 const TOTAL_PATH_BYTES: usize = 128 * 1024 * 1024;
@@ -35,12 +35,12 @@ pub struct GeneralIndex {
 
 pub struct GeneralSearch {
     request: SearchRequest,
-    paths: Vec<PathBuf>,
+    paths: Vec<DisplayRow>,
     limited: bool,
 }
 
 impl GeneralSearch {
-    pub fn display_for(self, request: &SearchRequest) -> Option<(Vec<PathBuf>, bool)> {
+    pub fn display_for(self, request: &SearchRequest) -> Option<(Vec<DisplayRow>, bool)> {
         (&self.request == request).then_some((self.paths, self.limited))
     }
 }
@@ -166,10 +166,10 @@ impl GeneralIndex {
             let batch = watch::search(&member.index, None, member.session, request, cancel)?;
             limited |= batch.is_limited();
             let rows = batch
-                .display_for_request(member.index.root(), request)
+                .display_rows_for_request(member.index.root(), request)
                 .ok_or(SearchError::Unavailable)?;
             for row in rows {
-                let len = row.as_os_str().encode_wide().count();
+                let len = row.path.as_os_str().encode_wide().count();
                 if paths.len() == RESULT_LIMIT || len > TOTAL_RESULT_UNITS.saturating_sub(units) {
                     limited = true;
                     break 'members;

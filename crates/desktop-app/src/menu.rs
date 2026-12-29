@@ -15,6 +15,15 @@ pub const BROWSE: usize = 302;
 pub const REFRESH: usize = 303;
 pub const STOP: usize = 304;
 pub const EXIT: usize = 305;
+pub const REVEAL: usize = 306;
+const FILE_BAR: usize = 1001;
+const EDIT_BAR: usize = 1002;
+const VIEW_BAR: usize = 1003;
+const TOOLS_BAR: usize = 1004;
+const HELP_BAR: usize = 1005;
+const THEME_POPUP: usize = 1011;
+const METHOD_POPUP: usize = 1012;
+const CACHE_POPUP: usize = 1013;
 pub const FOCUS: usize = 311;
 pub const COPY: usize = 312;
 pub const PASTE: usize = 313;
@@ -48,12 +57,124 @@ extern "system" {
     fn CheckMenuRadioItem(menu: Handle, first: u32, last: u32, selected: u32, flags: u32) -> i32;
     fn CheckMenuItem(menu: Handle, id: u32, flags: u32) -> u32;
     fn EnableMenuItem(menu: Handle, id: u32, flags: u32) -> i32;
-    #[cfg(test)]
     fn GetMenu(hwnd: Hwnd) -> Handle;
-    #[cfg(test)]
+    fn SetMenuItemInfoW(menu: Handle, item: u32, by_position: i32, info: *const MenuItemInfo) -> i32;
+    fn GetMenuItemInfoW(menu: Handle, item: u32, by_position: i32, info: *mut MenuItemInfo) -> i32;
+    fn SetMenuInfo(menu: Handle, info: *const MenuInfo) -> i32;
+    fn GetSysColorBrush(index: i32) -> Handle;
     fn GetMenuItemCount(menu: Handle) -> i32;
     #[cfg(test)]
     fn GetMenuState(menu: Handle, id: u32, flags: u32) -> u32;
+}
+
+#[repr(C)]
+#[derive(Default)]
+struct MenuItemInfo {
+    size: u32,
+    mask: u32,
+    kind: u32,
+    state: u32,
+    id: u32,
+    submenu: Handle,
+    checked: Handle,
+    unchecked: Handle,
+    data: usize,
+    text: *mut u16,
+    chars: u32,
+    bitmap: Handle,
+}
+
+#[repr(C)]
+struct MenuInfo {
+    size: u32,
+    mask: u32,
+    style: u32,
+    max_height: u32,
+    brush: Handle,
+    help_id: u32,
+    data: usize,
+}
+
+/// Canonical labels for native owner-draw, including the menu bar and submenus.
+pub fn label(id: usize) -> Option<(&'static str, bool, bool)> {
+    let value = match id {
+        FILE_BAR => text::MENU_FILE,
+        EDIT_BAR => text::MENU_EDIT,
+        VIEW_BAR => text::MENU_VIEW,
+        TOOLS_BAR => text::MENU_TOOLS,
+        HELP_BAR => text::MENU_HELP,
+        THEME_POPUP => text::MENU_THEME,
+        METHOD_POPUP => text::MENU_AUTO,
+        CACHE_POPUP => text::MENU_CACHE,
+        GENERAL => text::GENERAL,
+        BROWSE => text::BROWSE,
+        REFRESH => text::START,
+        STOP => text::STOP,
+        EXIT => text::MENU_EXIT,
+        REVEAL => text::REVEAL,
+        FOCUS => text::MENU_FOCUS,
+        COPY => text::MENU_COPY,
+        PASTE => text::MENU_PASTE,
+        CLEAR => text::MENU_CLEAR,
+        THEME_BASE..=THEME_LAST => text::THEME_OPTIONS[id - THEME_BASE],
+        METHOD_BASE..=METHOD_LAST => text::METHOD_OPTIONS[id - METHOD_BASE],
+        THEME_SETTINGS => text::MENU_THEME_SETTINGS,
+        THEME_RESET => text::RESET_THEME,
+        CACHE_BASE..=CACHE_LAST => text::CACHE_OPTIONS[id - CACHE_BASE],
+        CACHE_DELETE => text::CACHE_DELETE,
+        NETWORK => text::NETWORK_OPTION,
+        HELP => text::MENU_HELP_USAGE,
+        ABOUT => text::MENU_ABOUT,
+        _ => return None,
+    };
+    Some((value, (FILE_BAR..=HELP_BAR).contains(&id), id >= THEME_POPUP))
+}
+
+pub fn set_background(hwnd: Hwnd, brush: Option<Handle>) -> bool {
+    // SAFETY: The menu is attached to this HWND. The render state owns the
+    // non-stock brush until replaced or the native window is destroyed.
+    unsafe {
+        let menu = GetMenu(hwnd);
+        if menu.is_null() {
+            return true;
+        }
+        let info = MenuInfo {
+            size: std::mem::size_of::<MenuInfo>() as u32,
+            mask: 0x80000002,
+            style: 0,
+            max_height: 0,
+            brush: brush.unwrap_or_else(|| GetSysColorBrush(4)),
+            help_id: 0,
+            data: 0,
+        };
+        SetMenuInfo(menu, &info) != 0
+    }
+}
+
+/// Preserve access keys for owner-drawn native menus.
+pub fn mnemonic(menu: Handle, character: u16) -> Option<isize> {
+    let key = char::from_u32(u32::from(character))?.to_lowercase().next()?;
+    let mut matches = Vec::new();
+    // SAFETY: WM_MENUCHAR supplies the active native menu, read by position.
+    unsafe {
+        for index in 0..GetMenuItemCount(menu) {
+            let mut info = MenuItemInfo {
+                size: std::mem::size_of::<MenuItemInfo>() as u32,
+                mask: 0x21,
+                ..MenuItemInfo::default()
+            };
+            if GetMenuItemInfoW(menu, index as u32, 1, &mut info) == 0 || info.state & 3 != 0 {
+                continue;
+            }
+            if let Some((text, _, _)) = label(info.data) {
+                let access = text.split_once('&').and_then(|(_, tail)| tail.chars().next());
+                if access.and_then(|c| c.to_lowercase().next()) == Some(key) {
+                    matches.push(index as isize);
+                }
+            }
+        }
+    }
+    matches.first().map(|index| index | (if matches.len() == 1 { 2 } else { 3 } << 16))
 }
 
 struct Owned(Handle);
@@ -71,9 +192,26 @@ impl Owned {
         (!handle.is_null()).then_some(Self(handle))
     }
 
+    fn owner_draw_last(&self, id: usize) -> Option<()> {
+        // SAFETY: The just-appended item exists. Item data is a numeric key,
+        // not a borrowed pointer; the native string remains on the menu.
+        unsafe {
+            let index = GetMenuItemCount(self.0) - 1;
+            let info = MenuItemInfo {
+                size: std::mem::size_of::<MenuItemInfo>() as u32,
+                mask: 0x0120,
+                kind: 0x0100,
+                data: id,
+                ..MenuItemInfo::default()
+            };
+            (index >= 0 && SetMenuItemInfoW(self.0, index as u32, 1, &info) != 0).then_some(())
+        }
+    }
+
     fn item(&self, id: usize, label: &str) -> Option<()> {
         // SAFETY: Valid menu and a synchronous NUL-terminated label.
-        (unsafe { AppendMenuW(self.0, 0, id, wide(label).as_ptr()) } != 0).then_some(())
+        (unsafe { AppendMenuW(self.0, 0, id, wide(label).as_ptr()) } != 0).then_some(())?;
+        self.owner_draw_last(id)
     }
 
     fn separator(&self) -> Option<()> {
@@ -81,13 +219,14 @@ impl Owned {
         (unsafe { AppendMenuW(self.0, MF_SEPARATOR, 0, null()) } != 0).then_some(())
     }
 
-    fn popup(&self, mut child: Self, label: &str) -> Option<Handle> {
+    fn popup(&self, mut child: Self, id: usize, label: &str) -> Option<Handle> {
         let handle = child.0;
         // SAFETY: On success the parent owns the submenu; failure retains child ownership.
         if unsafe { AppendMenuW(self.0, MF_POPUP, handle as usize, wide(label).as_ptr()) } == 0 {
             return None;
         }
         child.0 = null_mut();
+        self.owner_draw_last(id)?;
         Some(handle)
     }
 }
@@ -119,46 +258,47 @@ impl Menu {
         file.item(BROWSE, text::BROWSE)?;
         file.item(REFRESH, text::START)?;
         file.item(STOP, text::STOP)?;
+        file.item(REVEAL, text::REVEAL)?;
         file.separator()?;
         file.item(EXIT, text::MENU_EXIT)?;
-        let file = root.popup(file, text::MENU_FILE)?;
+        let file = root.popup(file, FILE_BAR, text::MENU_FILE)?;
 
         let edit = Owned::new(true)?;
         edit.item(FOCUS, text::MENU_FOCUS)?;
         edit.item(COPY, text::MENU_COPY)?;
         edit.item(PASTE, text::MENU_PASTE)?;
         edit.item(CLEAR, text::MENU_CLEAR)?;
-        root.popup(edit, text::MENU_EDIT)?;
+        root.popup(edit, EDIT_BAR, text::MENU_EDIT)?;
 
         let view = Owned::new(true)?;
         let themes = Owned::new(true)?;
         for (i, label) in text::THEME_OPTIONS.iter().enumerate() {
             themes.item(THEME_BASE + i, label)?;
         }
-        let themes = view.popup(themes, text::MENU_THEME)?;
+        let themes = view.popup(themes, THEME_POPUP, text::MENU_THEME)?;
         let methods = Owned::new(true)?;
         for (i, label) in text::METHOD_OPTIONS.iter().enumerate() {
             methods.item(METHOD_BASE + i, label)?;
         }
-        let methods = view.popup(methods, text::MENU_AUTO)?;
+        let methods = view.popup(methods, METHOD_POPUP, text::MENU_AUTO)?;
         view.item(THEME_SETTINGS, text::MENU_THEME_SETTINGS)?;
         view.item(THEME_RESET, text::RESET_THEME)?;
-        let view = root.popup(view, text::MENU_VIEW)?;
+        let view = root.popup(view, VIEW_BAR, text::MENU_VIEW)?;
 
         let tools = Owned::new(true)?;
         let cache = Owned::new(true)?;
         for (i, label) in text::CACHE_OPTIONS.iter().enumerate() {
             cache.item(CACHE_BASE + i, label)?;
         }
-        let cache = tools.popup(cache, text::MENU_CACHE)?;
+        let cache = tools.popup(cache, CACHE_POPUP, text::MENU_CACHE)?;
         tools.item(CACHE_DELETE, text::CACHE_DELETE)?;
         tools.item(NETWORK, text::NETWORK_OPTION)?;
-        let tools = root.popup(tools, text::MENU_TOOLS)?;
+        let tools = root.popup(tools, TOOLS_BAR, text::MENU_TOOLS)?;
 
         let help = Owned::new(true)?;
         help.item(HELP, text::MENU_HELP_USAGE)?;
         help.item(ABOUT, text::MENU_ABOUT)?;
-        root.popup(help, text::MENU_HELP)?;
+        root.popup(help, HELP_BAR, text::MENU_HELP)?;
 
         // SAFETY: Successful SetMenu attaches ownership to this top-level window.
         if unsafe { SetMenu(hwnd, root.0) } == 0 {
@@ -202,12 +342,13 @@ impl Menu {
         }
     }
 
-    pub fn search_state(&self, busy: bool, general: bool, cache: usize, network: bool) {
+    pub fn search_state(&self, busy: bool, general: bool, cache: usize, network: bool, reveal: bool) {
         // SAFETY: Menu handles belong to the live top-level window; IDs are fixed.
         unsafe {
             for id in [GENERAL, BROWSE, REFRESH] {
                 EnableMenuItem(self.file, id as u32, if busy { MF_GRAYED } else { 0 });
             }
+            EnableMenuItem(self.file, REVEAL as u32, if reveal { 0 } else { MF_GRAYED });
             EnableMenuItem(self.file, STOP as u32, if busy { 0 } else { MF_GRAYED });
             for id in CACHE_BASE..=CACHE_LAST {
                 EnableMenuItem(
@@ -274,6 +415,18 @@ struct BrowseInfo {
 
 #[link(name = "shell32")]
 extern "system" {
+    #[cfg(not(test))]
+    fn SHParseDisplayName(name: *const u16, bind: Handle, pidl: *mut Handle, mask: u32, attrs: *mut u32) -> i32;
+    #[cfg(not(test))]
+    fn ILClone(pidl: Handle) -> Handle;
+    #[cfg(not(test))]
+    fn ILRemoveLastID(pidl: Handle) -> i32;
+    #[cfg(not(test))]
+    fn ILFindLastID(pidl: Handle) -> Handle;
+    #[cfg(not(test))]
+    fn ILFree(pidl: Handle);
+    #[cfg(not(test))]
+    fn SHOpenFolderAndSelectItems(folder: Handle, count: u32, items: *const Handle, flags: u32) -> i32;
     fn SHBrowseForFolderW(info: *mut BrowseInfo) -> *mut c_void;
     fn SHGetPathFromIDListEx(pidl: *const c_void, path: *mut u16, units: u32, flags: u32) -> i32;
 }
@@ -325,4 +478,50 @@ pub fn choose_folder(owner: Hwnd) -> Option<String> {
     let end = path.iter().position(|&unit| unit == 0)?;
     let selected = String::from_utf16(&path[..end]).ok()?;
     (!selected.is_empty()).then_some(selected)
+}
+
+/// Explicit selection action only. The caller rechecks the scoped search
+/// before arriving here. Never runs a document, script, or command string.
+pub fn reveal(path: &std::path::Path, cancel: &std::sync::atomic::AtomicBool) -> bool {
+    use std::sync::atomic::Ordering;
+    if cancel.load(Ordering::Relaxed) {
+        return false;
+    }
+    #[cfg(test)]
+    {
+        // CI must not launch an interactive Explorer instance.
+        path.is_absolute()
+    }
+    #[cfg(not(test))]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let name: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+        // SAFETY: The worker initializes COM, owns the full PIDL and cloned
+        // parent, and uses the relative child while the full PIDL is alive.
+        unsafe {
+            if OleInitialize(null_mut()) < 0 {
+                return false;
+            }
+            let mut full = null_mut();
+            let parsed = SHParseDisplayName(name.as_ptr(), null_mut(), &mut full, 0, null_mut()) >= 0;
+            let mut ok = false;
+            if parsed && !full.is_null() {
+                let parent = ILClone(full);
+                if !parent.is_null() {
+                    if ILRemoveLastID(parent) != 0 && !cancel.load(Ordering::Relaxed) {
+                        let child = ILFindLastID(full);
+                        if !child.is_null() {
+                            ok = SHOpenFolderAndSelectItems(parent, 1, &child, 0) >= 0;
+                        }
+                    }
+                    ILFree(parent);
+                }
+            }
+            if !full.is_null() {
+                CoTaskMemFree(full);
+            }
+            OleUninitialize();
+            ok
+        }
+    }
 }

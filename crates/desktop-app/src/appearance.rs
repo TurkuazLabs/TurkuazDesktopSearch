@@ -33,10 +33,15 @@ impl Combo {
             "COMBOBOX",
             "",
             id,
-            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST,
+            WS_TABSTOP | WS_VSCROLL | CBS_DROPDOWNLIST | 0x0010 | 0x0200,
         );
         if control.is_null() {
             return None;
+        }
+        // SAFETY: Fixed owner-drawn native combo item/selection heights.
+        unsafe {
+            SendMessageW(control, 0x0153, 0, 26);
+            SendMessageW(control, 0x0153, usize::MAX, 26);
         }
         for label in labels {
             // SAFETY: A standard combobox copies the synchronous NUL-terminated label.
@@ -74,7 +79,6 @@ pub struct Appearance {
     info: Hwnd,
     preferences: Preferences,
     current: Option<Theme>,
-    paint: Option<nt::Paint>,
     last_refresh: Option<Instant>,
     error: Option<&'static str>,
     info_text: String,
@@ -158,7 +162,6 @@ impl Appearance {
             info,
             preferences,
             current: None,
-            paint: None,
             last_refresh: None,
             error: None,
             info_text: String::new(),
@@ -296,14 +299,6 @@ impl Appearance {
         true
     }
 
-    pub fn paint(&self) -> Option<&nt::Paint> {
-        self.paint.as_ref()
-    }
-
-    pub fn is_input(&self, hwnd: Hwnd) -> bool {
-        [self.choice.0, self.method.0, self.light, self.dark].contains(&hwnd)
-    }
-
     // @dev-id TDS-THEME-003
     // @purpose Re-resolve from the local clock and OS setting without rebuilding controls.
     // @reason Clock changes, resume, system preference and high contrast must not clear search state.
@@ -328,9 +323,7 @@ impl Appearance {
         let system_colors = nt::use_system_colors();
         let target = (!system_colors).then_some(resolution.theme);
         if self.current != target {
-            self.paint = target.and_then(nt::Paint::new);
-            self.current = target.filter(|_| self.paint.is_some());
-            nt::redraw(self.hwnd, self.current);
+            self.current = nt::apply_theme(self.hwnd, target);
         } else if force {
             nt::redraw(self.hwnd, self.current);
         }

@@ -102,10 +102,17 @@ pub const MENU_PASTE: &str = "Arama metnine &yapıştır";
 pub const MENU_CLEAR: &str = "Aramayı &temizle";
 pub const MENU_HELP_USAGE: &str = "&Kullanım";
 pub const MENU_ABOUT: &str = "&Hakkında";
-pub const HELP_USAGE: &str = "Dosya adını yazınca genel arama başlar. İlk aramada erişilebilir yerel sabit diskler dizinlenir; büyük veya erişilemeyen konumlar atlanabilir. Yeni dosyalar için Yenile kullanın. Klasör seç ile kapsamı daraltabilir, Araçlar menüsünden seçili klasör önbelleğini ve ağ iznini yönetebilirsiniz. Yönetici olarak çalıştırmayın.";
+pub const HELP_USAGE: &str = "Dosya adını yazınca genel arama başlar. İlk aramada erişilebilir yerel sabit diskler dizinlenir; büyük veya erişilemeyen konumlar atlanabilir. Yeni dosyalar için Yenile kullanın. Bir sonucu seçip Klasöründe göster düğmesini kullanın veya çift tıklayın. Klasör seç ile kapsamı daraltabilir, Araçlar menüsünden seçili klasör önbelleğini ve ağ iznini yönetebilirsiniz. Yönetici olarak çalıştırmayın.";
 pub const ABOUT: &str = concat!(
     "Turkuaz Desktop Search ",
     env!("CARGO_PKG_VERSION"),
     "\nMPL-2.0 · Windows x64 QA test adayı\nTurkuazLabs"
 );
 pub const PICK_FOLDER: &str = "Aramayı daraltmak için bir klasör seçin.";
+
+pub const NAME_HEADER: &str = "Ad";
+pub const LOCATION_HEADER: &str = "Konum";
+pub const REVEAL: &str = "Klasöründe &göster";
+pub const REVEAL_CHECKING: &str = "Seçili sonuç doğrulanıyor…";
+pub const REVEAL_OK: &str = "Sonuç Dosya Gezgini’nde gösterildi.";
+pub const REVEAL_FAILED: &str = "TDS-15: Sonuç artık doğrulanamıyor veya klasör açılamadı. Yeniden arayın.";

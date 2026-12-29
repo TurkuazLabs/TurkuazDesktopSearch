@@ -23,4 +23,6 @@ Bagimli Oldugu Katman: Documentation
 | P0.10 | Installer/portable test packaging | Portable QA packager and CI artifact contract implemented; exact CI, normal-user device acceptance and TurkuazInstaller validation pending |
 | P0.11 | Default general search, optional folder selector and native menus | Candidate: memory-only mounted fixed-drive catalogue, bounded coverage, native folder picker and menu-based settings; exact CI and physical-device acceptance pending |
 
+| P0.12 | Neutral themes, native render and Explorer reveal | Candidate: render state independent of mutable view; themed menus, filters, typed result rows and explicit verified reveal; physical-device theme/DPI/Explorer acceptance pending |
+
 Content search and optional local semantic search are later modules, not required dependencies of file-name search. No release is authorized by this document.

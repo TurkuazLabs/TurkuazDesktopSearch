@@ -256,3 +256,46 @@ fn general_default_query_uses_multiple_roots_and_scope_menu() {
     assert_eq!(rows(&view), 0);
     println!("TDS_GENERAL_MENU=PASS injected_fixed_roots=2");
 }
+
+#[test]
+fn dark_canvas_reentrant_paint_and_result_reveal() {
+    let fixture = Fixture::new();
+    let path = fixture.0.join("seçili.txt");
+    fs::write(&path, b"fixture").unwrap();
+    let (window, mut view) = hidden_window("TdsDarkRenderFixture");
+    VIEW.with(|slot| {
+        slot.replace(Some(view));
+        let mut borrowed = slot.borrow_mut();
+        let current = borrowed.as_mut().unwrap();
+        assert_eq!(nt::apply_theme(current.hwnd, Some(turkuaz_desktop_search::theme::Theme::Dark)), Some(turkuaz_desktop_search::theme::Theme::Dark));
+        nt::assert_dark_pixel(|dc| {
+            // SAFETY: Real hidden window and valid memory bitmap DC.
+            unsafe { window_proc(window.0, nt::WM_ERASEBKGND, dc as usize, 0) }
+        });
+    });
+    view = VIEW.with(|slot| slot.replace(None).unwrap());
+
+    set_text(view.root, &fixture.0.to_string_lossy());
+    view.start();
+    wait_until(&mut view, |v| v.task.is_none());
+    query(&mut view, "reveal", "seçili", 1);
+    assert_eq!(view.published[0].path, path);
+    assert_eq!(view.published[0].kind, EntryKind::File);
+    assert_eq!(unsafe { IsWindowEnabled(view.reveal_button) }, 0);
+    // SAFETY: Select the real published row. Programmatic selection does
+    // not emit LBN_SELCHANGE; explicitly exercise the native command route.
+    unsafe { SendMessageW(view.results, 0x0186, 0, 0) };
+    view.command(RESULTS | (LBN_SELCHANGE << 16));
+    assert_eq!(unsafe { IsWindowEnabled(view.reveal_button) }, 1);
+    view.command(REVEAL);
+    wait_until(&mut view, |v| v.task.is_none());
+    assert_eq!(get_text(view.status), text::REVEAL_OK);
+    // A deleted result cannot be passed to Explorer even if its old row
+    // is still on screen. Disable watcher to exercise the action recheck.
+    view.watcher = None;
+    fs::remove_file(path).unwrap();
+    view.command(REVEAL);
+    wait_until(&mut view, |v| v.task.is_none());
+    assert_eq!(get_text(view.status), text::REVEAL_FAILED);
+    println!("TDS_RENDER_REVEAL=PASS shell_launch=NOT_RUN");
+}

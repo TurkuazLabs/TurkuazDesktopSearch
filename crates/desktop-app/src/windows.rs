@@ -28,7 +28,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::theme::Preferences;
 use turkuaz_desktop_search::{
-    CaseMode, ChangeError, DirtyBatch, EntryFilter, FolderIndex, ScanError, ScopedSearchResults,
+    CaseMode, ChangeError, DirtyBatch, DisplayRow, EntryFilter, EntryKind, FolderIndex, ScanError, ScopedSearchResults,
     SearchError, SearchRequest, QUERY_LIMIT,
 };
 
@@ -40,6 +40,10 @@ const BROWSE: usize = 105;
 const GENERAL: usize = 106;
 const KIND_FILTER: usize = 107;
 const CASE_FILTER: usize = 108;
+const RESULTS: usize = 109;
+const REVEAL: usize = 110;
+const LBN_SELCHANGE: usize = 1;
+const LBN_DBLCLK: usize = 2;
 const SOURCE_POLL: Duration = Duration::from_secs(2);
 const SOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(8);
 const TIMER: usize = 1;
@@ -54,6 +58,7 @@ enum Reply {
     SourceChecked(Result<(), ScanError>),
     CacheRemoved(Result<(), CacheError>),
     Search(SearchRequest, Result<ScopedSearchResults, SearchError>),
+    Revealed(bool),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -64,6 +69,7 @@ enum TaskKind {
     Reconcile,
     CheckSource,
     RemoveCache,
+    Reveal,
 }
 
 struct Task {
@@ -97,6 +103,10 @@ struct View {
     case_label: Hwnd,
     case_filter: Combo,
     results: Hwnd,
+    name_header: Hwnd,
+    location_header: Hwnd,
+    reveal_button: Hwnd,
+    published: Vec<DisplayRow>,
     status: Hwnd,
     appearance: Appearance,
     index: Option<Arc<FolderIndex>>,
@@ -124,6 +134,7 @@ thread_local! {
 impl View {
     fn new(hwnd: Hwnd, instance: Handle, preferences: Preferences) -> Option<Self> {
         let menu = menu::Menu::attach(hwnd)?;
+        init_font(hwnd);
         let query_label = child(hwnd, instance, "STATIC", text::SEARCH, 0, 0);
         let query = child(
             hwnd,
@@ -185,9 +196,13 @@ impl View {
             instance,
             "LISTBOX",
             "",
-            0,
-            WS_BORDER | WS_TABSTOP | WS_VSCROLL | WS_HSCROLL | LBS_NOINTEGRALHEIGHT,
+            RESULTS,
+            WS_BORDER | WS_TABSTOP | WS_VSCROLL | LBS_NOINTEGRALHEIGHT
+                | LBS_NOTIFY | LBS_OWNERDRAWFIXED | LBS_HASSTRINGS,
         );
+        let name_header = child(hwnd, instance, "STATIC", text::NAME_HEADER, 0, 0);
+        let location_header = child(hwnd, instance, "STATIC", text::LOCATION_HEADER, 0, 0);
+        let reveal_button = child(hwnd, instance, "BUTTON", text::REVEAL, REVEAL, WS_TABSTOP | nt::BS_OWNERDRAW);
         let status = child(hwnd, instance, "STATIC", text::INITIAL, 0, 0);
         if [
             root_label,
@@ -201,6 +216,9 @@ impl View {
             kind_label,
             case_label,
             results,
+            name_header,
+            location_header,
+            reveal_button,
             status,
         ]
         .iter()
@@ -212,7 +230,7 @@ impl View {
         unsafe {
             SendMessageW(root, EM_SETLIMITTEXT, 32767, 0);
             SendMessageW(query, EM_SETLIMITTEXT, QUERY_LIMIT, 0);
-            SendMessageW(results, LB_SETHORIZONTALEXTENT, 4096, 0);
+            SendMessageW(results, LB_SETITEMHEIGHT, 0, 26);
             EnableWindow(stop, 0);
             // The empty location means general search; typing is ready immediately.
         }
@@ -235,6 +253,10 @@ impl View {
             case_label,
             case_filter,
             results,
+            name_header,
+            location_header,
+            reveal_button,
+            published: Vec::new(),
             status,
             appearance,
             index: None,
@@ -303,7 +325,11 @@ impl View {
             MoveWindow(self.kind_filter.0, 64, 143, 150, 120, 1);
             MoveWindow(self.case_label, 230, 147, 58, 22, 1);
             MoveWindow(self.case_filter.0, 290, 143, width - 306, 120, 1);
-            MoveWindow(self.results, 16, 180, width - 32, (bottom - 236).max(80), 1);
+            let split = 16 + nt::name_width(width - 34);
+            MoveWindow(self.name_header, 24, 183, split - 32, 24, 1);
+            MoveWindow(self.location_header, split + 8, 183, (width - split - 204).max(80), 24, 1);
+            MoveWindow(self.reveal_button, width - 190, 177, 174, 29, 1);
+            MoveWindow(self.results, 16, 211, width - 32, (bottom - 267).max(80), 1);
             MoveWindow(self.status, 16, bottom - 50, width - 32, 44, 1);
         }
         if self.appearance.settings_visible() {
@@ -315,9 +341,10 @@ impl View {
         let scanning = self
             .task
             .as_ref()
-            .is_some_and(|task| !matches!(task.kind, TaskKind::Search | TaskKind::CheckSource));
+            .is_some_and(|task| !matches!(task.kind, TaskKind::Search | TaskKind::CheckSource | TaskKind::Reveal));
         let busy = self.task.is_some();
         let general = self.general_mode();
+        let reveal = !busy && self.selected_row().is_some();
         // SAFETY: Same-thread control handles are valid until window destruction.
         unsafe {
             EnableWindow(self.root, i32::from(!scanning));
@@ -325,17 +352,61 @@ impl View {
             EnableWindow(self.general_button, i32::from(!busy));
             EnableWindow(self.start, i32::from(!busy));
             EnableWindow(self.stop, i32::from(busy));
+            EnableWindow(self.reveal_button, i32::from(reveal));
             let search_enabled = i32::from(general || (self.index.is_some() && !scanning));
             EnableWindow(self.query, search_enabled);
             EnableWindow(self.kind_filter.0, search_enabled);
             EnableWindow(self.case_filter.0, search_enabled);
         }
         self.menu
-            .search_state(busy, general, self.cache_mode, self.allow_network);
+            .search_state(busy, general, self.cache_mode, self.allow_network, reveal);
     }
 
-    fn clear(&self) {
+    fn selected_row(&self) -> Option<&DisplayRow> {
+        // SAFETY: A native selection index is only used against the current
+        // published vector; no displayed string is interpreted as a command.
+        let selected = unsafe { SendMessageW(self.results, LB_GETCURSEL, 0, 0) };
+        self.published.get(usize::try_from(selected).ok()?)
+    }
+
+    fn clear(&mut self) {
+        self.published.clear();
         clear_list(self.results);
+        // SAFETY: The action is disabled immediately when rows are invalidated.
+        unsafe { EnableWindow(self.reveal_button, 0) };
+        self.controls();
+    }
+
+    fn reveal(&mut self) {
+        if self.task.is_some() || self.live_gap || !self.dirty.is_empty() {
+            return;
+        }
+        let Some(row) = self.selected_row().cloned() else {
+            return;
+        };
+        let request = self.request();
+        let general = self.general.clone();
+        let index = self.index.clone();
+        let binding = self.cache_binding;
+        let source = self.source;
+        set_text(self.status, text::REVEAL_CHECKING);
+        self.launch(TaskKind::Reveal, move |cancel| {
+            // Re-run the same bounded, authorized search, including the
+            // current source identity and access checks. Never trust a
+            // list string or an obsolete match as an Explorer argument.
+            let verified = if let Some(general) = general {
+                general.search(&request, &cancel).ok()
+                    .and_then(|batch| batch.display_for(&request))
+                    .is_some_and(|(rows, _)| rows.contains(&row))
+            } else if let (Some(index), Some(source)) = (index, source) {
+                watch::search(&index, binding, source, &request, &cancel).ok()
+                    .and_then(|batch| batch.display_rows_for_request(index.root(), &request))
+                    .is_some_and(|rows| rows.contains(&row))
+            } else {
+                false
+            };
+            Reply::Revealed(verified && menu::reveal(&row.path, &cancel))
+        });
     }
 
     fn launch(
@@ -532,7 +603,7 @@ impl View {
             return;
         }
         if let Some(task) = &self.task {
-            if task.kind == TaskKind::Search {
+            if matches!(task.kind, TaskKind::Search | TaskKind::Reveal) {
                 task.cancel();
             }
         }
@@ -556,6 +627,15 @@ impl View {
         match (id, notification) {
             (START | menu::REFRESH, 0) => self.start(),
             (STOP | menu::STOP, 0) => self.stop(),
+            (REVEAL | menu::REVEAL, 0) | (RESULTS, LBN_DBLCLK) => self.reveal(),
+            (RESULTS, LBN_SELCHANGE) => {
+                if let Some(task) = &self.task {
+                    if task.kind == TaskKind::Reveal {
+                        task.cancel();
+                    }
+                }
+                self.controls();
+            }
             (GENERAL | menu::GENERAL, 0) => self.switch_to_general(),
             (BROWSE | menu::BROWSE, 0) => self.browse_folder(),
             (menu::CACHE_DELETE, 0) => self.remove_cache(),
@@ -694,6 +774,9 @@ impl View {
 
     fn accept_reply(&mut self, response: Reply) {
         match response {
+            Reply::Revealed(ok) => {
+                set_text(self.status, if ok { text::REVEAL_OK } else { text::REVEAL_FAILED });
+            }
             Reply::GeneralScan(outcome) => {
                 self.general_progress = None;
                 if !self.general_mode() {
@@ -819,7 +902,7 @@ impl View {
                 self.clear();
                 let (paths, limited) = match outcome {
                     Ok(batch) => {
-                        let Some(paths) = batch.display_for_request(&root, &request) else {
+                        let Some(paths) = batch.display_rows_for_request(&root, &request) else {
                             set_text(self.status, text::WORKER_ERROR);
                             return;
                         };
@@ -846,11 +929,11 @@ impl View {
         }
     }
 
-    fn publish(&self, paths: Vec<PathBuf>, limited: bool) {
+    fn publish(&mut self, paths: Vec<DisplayRow>, limited: bool) {
         self.clear();
         let count = paths
             .iter()
-            .filter(|path| add_result(self.results, path))
+            .filter(|row| add_result(self.results, &row.path, row.kind == EntryKind::Folder))
             .count();
         let message = if count != paths.len() {
             self.clear();
@@ -862,6 +945,10 @@ impl View {
         } else {
             format!("{}: {}", text::RESULTS, count)
         };
+        if count == paths.len() {
+            self.published = paths;
+        }
+        self.controls();
         set_text(
             self.status,
             &format!("{}  |  {}", message, self.scan_status()),
@@ -903,7 +990,7 @@ impl View {
         if !self.dirty.is_empty() {
             self.clear();
             if let Some(task) = &self.task {
-                if task.kind == TaskKind::Search {
+                if matches!(task.kind, TaskKind::Search | TaskKind::Reveal) {
                     task.cancel();
                 }
             }
@@ -1086,50 +1173,44 @@ unsafe extern "system" fn window_proc(
     // A nested notification is ignored while the outer event owns the view.
     match message {
         nt::WM_ERASEBKGND => {
-            let erased = VIEW.with(|cell| {
-                cell.try_borrow().ok().is_some_and(|slot| {
-                    slot.as_ref()
-                        .and_then(|view| view.appearance.paint())
-                        .is_some_and(|paint| paint.erase(hwnd, wparam as Handle))
-                })
-            });
-            if erased {
+            if nt::paint_for(hwnd).is_some_and(|paint| paint.erase(hwnd, wparam as Handle)) {
                 return 1;
             }
         }
         nt::WM_CTLCOLOREDIT | nt::WM_CTLCOLORLISTBOX | nt::WM_CTLCOLORSTATIC => {
-            let brush = VIEW.with(|cell| {
-                let slot = cell.try_borrow().ok()?;
-                let view = slot.as_ref()?;
-                let paint = view.appearance.paint()?;
+            if let Some(paint) = nt::paint_for(hwnd) {
                 let control = lparam as Hwnd;
-                let surface = message != nt::WM_CTLCOLORSTATIC
-                    || control == view.root
-                    || control == view.query
-                    || control == view.kind_filter.0
-                    || control == view.case_filter.0
-                    || view.appearance.is_input(control);
+                let surface = message != nt::WM_CTLCOLORSTATIC || nt::is_edit(control);
                 // SAFETY: Control is from the current native color message.
                 let disabled = unsafe { IsWindowEnabled(control) } == 0;
-                Some(paint.control_color(wparam as Handle, surface, disabled))
-            });
-            if let Some(brush) = brush {
-                return brush;
+                return paint.control_color(wparam as Handle, surface, disabled);
             }
         }
         nt::WM_DRAWITEM => {
-            let drawn = VIEW.with(|cell| {
-                let slot = cell.try_borrow().ok();
-                let paint = slot
-                    .as_ref()
-                    .and_then(|slot| slot.as_ref())
-                    .and_then(|view| view.appearance.paint());
-                // SAFETY: This is the synchronous WM_DRAWITEM branch.
-                unsafe { nt::draw_button(paint, lparam) }
-            });
-            if drawn {
+            let paint = nt::paint_for(hwnd);
+            // SAFETY: Native synchronous draw message has a live structure.
+            if unsafe { nt::draw_item(paint.as_deref(), lparam) } {
                 return 1;
             }
+        }
+        nt::WM_MEASUREITEM => {
+            // SAFETY: Native synchronous measure message has a live structure.
+            if unsafe { nt::measure(lparam) } {
+                return 1;
+            }
+        }
+        0x0120 => {
+            if let Some(result) = menu::mnemonic(lparam as Handle, wparam as u16) {
+                return result;
+            }
+        }
+        nt::WM_NCDESTROY => {
+            // SAFETY: Let Win32 finish destroying the children/menu before
+            // releasing the native rendering resources.
+            let result = unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+            nt::clear_theme(hwnd);
+            clear_font(hwnd);
+            return result;
         }
         nt::WM_SETTINGCHANGE | nt::WM_SYSCOLORCHANGE | nt::WM_TIMECHANGE => {
             VIEW.with(|cell| {
@@ -1301,7 +1382,7 @@ mod tests {
                 view.case_filter.select(1);
                 set_text(view.query, "Çözüm");
                 assert_eq!(get_text(view.query), "Çözüm");
-                assert!(add_result(view.results, &PathBuf::from("fixture.txt")));
+                assert!(add_result(view.results, &PathBuf::from("fixture.txt"), false));
                 use turkuaz_desktop_search::theme::Selection;
                 for selection in Selection::ALL {
                     view.command(menu::THEME_BASE + selection.index());

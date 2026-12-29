@@ -8,6 +8,7 @@
 
 //! Minimal Win32 bindings for the native window. All pointers are scoped to calls.
 
+use std::cell::RefCell;
 use std::ffi::c_void;
 use std::path::{Component, Path, Prefix};
 use std::ptr::{null, null_mut};
@@ -76,14 +77,18 @@ pub const WM_CLOSE: u32 = 0x0010;
 pub const EN_CHANGE: usize = 0x0300;
 pub const LB_ADDSTRING: u32 = 0x0180;
 pub const LB_RESETCONTENT: u32 = 0x0184;
-pub const LB_SETHORIZONTALEXTENT: u32 = 0x0194;
+pub const LB_GETCURSEL: u32 = 0x0188;
+pub const LB_SETITEMHEIGHT: u32 = 0x01A0;
+pub const LB_SETITEMDATA: u32 = 0x019A;
+pub const LBS_NOTIFY: u32 = 0x0001;
+pub const LBS_OWNERDRAWFIXED: u32 = 0x0010;
+pub const LBS_HASSTRINGS: u32 = 0x0040;
 pub const EM_SETLIMITTEXT: u32 = 0x00C5;
 pub const WS_OVERLAPPEDWINDOW: u32 = 0x00CF0000;
 pub const WS_CHILD: u32 = 0x40000000;
 pub const WS_VISIBLE: u32 = 0x10000000;
 pub const WS_TABSTOP: u32 = 0x00010000;
 pub const WS_VSCROLL: u32 = 0x00200000;
-pub const WS_HSCROLL: u32 = 0x00100000;
 pub const WS_BORDER: u32 = 0x00800000;
 pub const ES_AUTOHSCROLL: u32 = 0x0080;
 pub const LBS_NOINTEGRALHEIGHT: u32 = 0x0100;
@@ -141,6 +146,8 @@ extern "system" {
 #[link(name = "gdi32")]
 extern "system" {
     pub fn GetStockObject(index: i32) -> Handle;
+    fn CreateFontW(height: i32, width: i32, escapement: i32, orientation: i32, weight: i32, italic: u32, underline: u32, strikeout: u32, charset: u32, output: u32, clip: u32, quality: u32, pitch: u32, face: *const u16) -> Handle;
+    fn DeleteObject(object: Handle) -> i32;
 }
 
 #[link(name = "advapi32")]
@@ -228,6 +235,31 @@ pub fn fixed_drive(path: &Path) -> bool {
     disk_drive_type(path) == Some(3)
 }
 
+thread_local! {
+    static FONT: RefCell<Option<(Hwnd, Handle)>> = const { RefCell::new(None) };
+}
+
+pub fn init_font(hwnd: Hwnd) {
+    // SAFETY: Own the font until the top-level window and children are gone.
+    let font = unsafe { CreateFontW(-15, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, wide("Segoe UI").as_ptr()) };
+    if !font.is_null() {
+        FONT.with(|slot| {
+            slot.replace(Some((hwnd, font)));
+        });
+    }
+}
+
+pub fn clear_font(hwnd: Hwnd) {
+    FONT.with(|slot| {
+        if slot.borrow().as_ref().is_some_and(|(owner, _)| *owner == hwnd) {
+            if let Some((_, font)) = slot.replace(None) {
+                // SAFETY: Called after native child destruction.
+                unsafe { DeleteObject(font) };
+            }
+        }
+    });
+}
+
 pub fn child(
     parent: Hwnd,
     instance: Handle,
@@ -253,7 +285,10 @@ pub fn child(
             null_mut(),
         );
         if !window.is_null() {
-            SendMessageW(window, WM_SETFONT, GetStockObject(17) as usize, 1);
+            let font = FONT.with(|slot| {
+                slot.borrow().as_ref().filter(|(owner, _)| *owner == parent).map(|(_, font)| *font)
+            }).unwrap_or_else(|| GetStockObject(17));
+            SendMessageW(window, WM_SETFONT, font as usize, 1);
         }
         window
     }
@@ -283,7 +318,7 @@ pub fn clear_list(hwnd: Hwnd) {
     }
 }
 
-pub fn add_result(hwnd: Hwnd, path: &Path) -> bool {
+pub fn add_result(hwnd: Hwnd, path: &Path, folder: bool) -> bool {
     use std::os::windows::ffi::OsStrExt;
     let units: Vec<u16> = path
         .as_os_str()
@@ -291,7 +326,10 @@ pub fn add_result(hwnd: Hwnd, path: &Path) -> bool {
         .chain(std::iter::once(0))
         .collect();
     // SAFETY: The standard string list box copies the supplied NUL-terminated path.
-    unsafe { SendMessageW(hwnd, LB_ADDSTRING, 0, units.as_ptr() as isize) >= 0 }
+    unsafe {
+        let row = SendMessageW(hwnd, LB_ADDSTRING, 0, units.as_ptr() as isize);
+        row >= 0 && SendMessageW(hwnd, LB_SETITEMDATA, row as usize, isize::from(folder)) >= 0
+    }
 }
 
 pub fn register(instance: Handle, class: &[u16], proc: WindowProc) -> bool {
