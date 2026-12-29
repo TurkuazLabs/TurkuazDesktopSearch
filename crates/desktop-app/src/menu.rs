@@ -73,7 +73,6 @@ extern "system" {
 }
 
 #[repr(C)]
-#[derive(Default)]
 struct MenuItemInfo {
     size: u32,
     mask: u32,
@@ -87,6 +86,25 @@ struct MenuItemInfo {
     text: *mut u16,
     chars: u32,
     bitmap: Handle,
+}
+
+impl Default for MenuItemInfo {
+    fn default() -> Self {
+        Self {
+            size: 0,
+            mask: 0,
+            kind: 0,
+            state: 0,
+            id: 0,
+            submenu: null_mut(),
+            checked: null_mut(),
+            unchecked: null_mut(),
+            data: 0,
+            text: null_mut(),
+            chars: 0,
+            bitmap: null_mut(),
+        }
+    }
 }
 
 #[repr(C)]
