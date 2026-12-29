@@ -27,6 +27,8 @@ P0.08 adds removable/optical folders and optional mapped/UNC network folders. Fo
 
 P0.09 hardens ancestor traversal, session identity and cache-directory replacement checks. Windows CI exercises the real selected-folder worker through hidden native controls on generated temporary files and records scan/query timing. Normal-user interactive and physical-device tests remain separate. See [security and runtime acceptance](docs/security-runtime-acceptance.md).
 
+P0.10 adds a commit-bound [Windows x64 portable QA packaging pipeline](docs/windows-qa-package.md). The unsigned QA artifact is available only after a successful exact-candidate workflow, not a production release or installer.
+
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
 ## Developer checks
