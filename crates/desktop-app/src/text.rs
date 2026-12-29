@@ -8,7 +8,7 @@
 
 pub const TITLE: &str = concat!("Turkuaz Desktop Search ", env!("CARGO_PKG_VERSION"));
 pub const ROOT: &str = "&Klasör yolu (yerel disk)";
-pub const SEARCH: &str = "&Dosya adı ara";
+pub const SEARCH: &str = "&Dosya adı ara (ör. rapor 2026 ext:pdf veya *.xlsx)";
 pub const START: &str = "&Tara";
 pub const STOP: &str = "İ&ptal";
 pub const INITIAL: &str = "Klasör yolunu yazıp Tara düğmesine basın.";
@@ -25,7 +25,7 @@ pub const WINDOW_ERROR: &str = "TDS-06: Pencere oluşturulamadı.";
 pub const SEARCHING: &str = "Aranıyor…";
 pub const EMPTY_QUERY: &str = "Dosya adı yazarak arayın.";
 pub const NO_RESULT: &str = "Bu aramada gösterilebilir eşleşme bulunamadı.";
-pub const QUERY_LIMIT_ERROR: &str = "TDS-09: Arama metni çok uzun.";
+pub const QUERY_INVALID: &str = "TDS-09: Arama metni veya filtre geçersiz. Örnek: rapor ext:pdf";
 pub const SEARCH_UNAVAILABLE: &str = "TDS-10: Klasör artık doğrulanamıyor. Yeniden tarayın.";
 pub const RESULTS: &str = "Gösterilen sonuç";
 pub const INDEXED: &str = "Dizinlenen";
@@ -64,3 +64,9 @@ pub const LIVE_ACTIVE: &str = "Canlı takip açık";
 pub const LIVE_UNAVAILABLE: &str = "Canlı takip kullanılamıyor";
 pub const LIVE_UPDATING: &str = "İndeks değişiklikleri işleniyor…";
 pub const LIVE_GAP: &str = "TDS-12: Canlı indeks doğrulanamadı. Yeniden tarayın.";
+
+pub const KIND_LABEL: &str = "&Tür";
+pub const KIND_OPTIONS: [&str; 3] = ["Tümü", "Dosyalar", "Klasörler"];
+pub const CASE_LABEL: &str = "&Harfler";
+pub const CASE_OPTIONS: [&str; 3] = ["Unicode (varsayılan)", "Türkçe (I/ı, İ/i)", "Büyük/küçük harf duyarlı"];
+pub const SEARCH_LIMIT: &str = "Arama sınırı; filtreyi daraltın.";

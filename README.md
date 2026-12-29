@@ -21,6 +21,8 @@ On Windows, build and start the candidate from the repository root with `cargo r
 
 P0.06a adds a bounded versioned folder snapshot codec. P0.06b adds opt-in Windows current-user DPAPI storage and native directory identity checks, with load-or-build, refresh and remove controls. The default is memory-only; no startup scan or automatic cache read. Cached results may omit new files until refreshed. The candidate still requires normal-user Windows interactive acceptance. See [folder snapshots](docs/folder-snapshots.md). P0.06c starts a read-only selected-folder watcher before the explicit scan and reconciles changed parent listings and new/changed descendant trees. Notification loss invalidates the catalogue and requires an explicit refresh. The saved cache is not automatically updated, and changes while the program is closed can still be missing. See [live folder tracking](docs/folder-live.md).
 
+P0.07 adds advanced filename queries (e.g. `rapor 2026 ext:pdf,xlsx`, `*.pdf`, quoted phrases) and native file/folder and Unicode/Turkish/case-sensitive controls. See [advanced query syntax and limits](docs/advanced-query.md). The old library substring API and snapshot format remain compatible.
+
 See [project context](PROJECT_CONTEXT.md), [architecture](docs/architecture.md) and [roadmap](docs/roadmap.md).
 
 ## Developer checks
@@ -33,6 +35,7 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo build --workspace --locked
 cargo test --workspace --locked
 cargo bench --locked -p turkuaz-search-core --bench compact_index
+cargo test --release --locked -p turkuaz-search-core --lib query::tests::benchmark_advanced_query -- --ignored --nocapture
 ```
 
 No third-party crate dependencies; the desktop executable uses the Windows system APIs. Windows and Linux CI exercise the portable core, synthetic journal parser, delta recovery, page ingestion and path candidate resolution, and the [one-million-entry benchmark](docs/compact-index.md); Windows CI also compiles the native adapter and checks its ABI. Live volume enumeration is opt-in and not part of the default CI. See the [NTFS fixture test protocol](docs/ntfs-enumeration.md).

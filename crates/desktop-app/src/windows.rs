@@ -7,7 +7,7 @@
 // Bagimli Oldugu Katman: Presentation / Application
 
 use crate::{
-    appearance::{Appearance, Combo},
+    appearance::{Appearance, Combo, CBN_SELCHANGE},
     cache_store::{self, CacheError, CacheMode, CacheStatus},
     native::*,
     native_theme as nt, text,
@@ -24,8 +24,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::theme::Preferences;
 use turkuaz_desktop_search::{
-    ChangeError, DirtyBatch, FolderIndex, ScanError, ScopedSearchResults, SearchError, QUERY_LIMIT,
-    RESULT_LIMIT,
+    CaseMode, ChangeError, DirtyBatch, EntryFilter, FolderIndex, ScanError, ScopedSearchResults,
+    SearchError, SearchRequest, QUERY_LIMIT,
 };
 
 const ROOT_EDIT: usize = 101;
@@ -34,6 +34,8 @@ const STOP: usize = 103;
 const QUERY_EDIT: usize = 104;
 const CACHE_MODE: usize = 105;
 const CACHE_DELETE: usize = 106;
+const KIND_FILTER: usize = 107;
+const CASE_FILTER: usize = 108;
 const TIMER: usize = 1;
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
@@ -41,7 +43,7 @@ enum Reply {
     Scan(Result<WatchedScan, ScanError>),
     Reconciled(Result<FolderIndex, ChangeError>),
     CacheRemoved(Result<(), CacheError>),
-    Search(String, Result<ScopedSearchResults, SearchError>),
+    Search(SearchRequest, Result<ScopedSearchResults, SearchError>),
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -74,6 +76,10 @@ struct View {
     cache_delete: Hwnd,
     query_label: Hwnd,
     query: Hwnd,
+    kind_label: Hwnd,
+    kind_filter: Combo,
+    case_label: Hwnd,
+    case_filter: Combo,
     results: Hwnd,
     status: Hwnd,
     appearance: Appearance,
@@ -139,6 +145,12 @@ impl View {
             QUERY_EDIT,
             WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL,
         );
+        let kind_label = child(hwnd, instance, "STATIC", text::KIND_LABEL, 0, 0);
+        let kind_filter = Combo::new(hwnd, instance, KIND_FILTER, &text::KIND_OPTIONS)?;
+        kind_filter.select(0);
+        let case_label = child(hwnd, instance, "STATIC", text::CASE_LABEL, 0, 0);
+        let case_filter = Combo::new(hwnd, instance, CASE_FILTER, &text::CASE_OPTIONS)?;
+        case_filter.select(0);
         let results = child(
             hwnd,
             instance,
@@ -157,6 +169,8 @@ impl View {
             cache_delete,
             query_label,
             query,
+            kind_label,
+            case_label,
             results,
             status,
         ]
@@ -172,6 +186,8 @@ impl View {
             SendMessageW(results, LB_SETHORIZONTALEXTENT, 4096, 0);
             EnableWindow(stop, 0);
             EnableWindow(query, 0);
+            EnableWindow(kind_filter.0, 0);
+            EnableWindow(case_filter.0, 0);
         }
         let appearance = Appearance::new(hwnd, instance, preferences)?;
         Some(Self {
@@ -184,6 +200,10 @@ impl View {
             cache_delete,
             query_label,
             query,
+            kind_label,
+            kind_filter,
+            case_label,
+            case_filter,
             results,
             status,
             appearance,
@@ -201,7 +221,7 @@ impl View {
 
     fn layout(&self, width: i32, height: i32) {
         let width = width.max(580);
-        let height = height.max(450);
+        let height = height.max(500);
         let input_width = width - 240;
         // SAFETY: All handles belong to the native window and stay alive throughout.
         unsafe {
@@ -214,7 +234,11 @@ impl View {
             MoveWindow(self.cache_delete, width - 164, 74, 148, 28, 1);
             MoveWindow(self.query_label, 16, 116, width - 32, 20, 1);
             MoveWindow(self.query, 16, 140, width - 32, 30, 1);
-            MoveWindow(self.results, 16, 184, width - 32, height - 360, 1);
+            MoveWindow(self.kind_label, 16, 183, 48, 22, 1);
+            MoveWindow(self.kind_filter.0, 64, 179, 150, 120, 1);
+            MoveWindow(self.case_label, 230, 183, 58, 22, 1);
+            MoveWindow(self.case_filter.0, 290, 179, width - 306, 120, 1);
+            MoveWindow(self.results, 16, 218, width - 32, height - 394, 1);
             MoveWindow(self.status, 16, height - 166, width - 32, 32, 1);
         }
         self.appearance.layout(width, height);
@@ -232,7 +256,10 @@ impl View {
             EnableWindow(self.cache_mode.0, i32::from(!scanning));
             EnableWindow(self.cache_delete, i32::from(self.task.is_none()));
             EnableWindow(self.stop, i32::from(self.task.is_some()));
-            EnableWindow(self.query, i32::from(self.index.is_some() && !scanning));
+            let search_enabled = i32::from(self.index.is_some() && !scanning);
+            EnableWindow(self.query, search_enabled);
+            EnableWindow(self.kind_filter.0, search_enabled);
+            EnableWindow(self.case_filter.0, search_enabled);
         }
     }
 
@@ -346,6 +373,20 @@ impl View {
         self.controls();
     }
 
+    fn request(&self) -> SearchRequest {
+        let kind = match self.kind_filter.selected() {
+            Some(1) => EntryFilter::Files,
+            Some(2) => EntryFilter::Folders,
+            _ => EntryFilter::Any,
+        };
+        let case = match self.case_filter.selected() {
+            Some(1) => CaseMode::Turkish,
+            Some(2) => CaseMode::Sensitive,
+            _ => CaseMode::Unicode,
+        };
+        SearchRequest::new(get_text(self.query), kind, case)
+    }
+
     fn query_changed(&mut self) {
         self.clear();
         if self.index.is_none() {
@@ -371,7 +412,7 @@ impl View {
             (STOP, 0) => self.stop(),
             (CACHE_DELETE, 0) => self.remove_cache(),
             (ROOT_EDIT, EN_CHANGE) => self.root_changed(),
-            (QUERY_EDIT, EN_CHANGE) => self.query_changed(),
+            (QUERY_EDIT, EN_CHANGE) | (KIND_FILTER, CBN_SELCHANGE) | (CASE_FILTER, CBN_SELCHANGE) => self.query_changed(),
             _ => {}
         }
     }
@@ -472,7 +513,7 @@ impl View {
                     set_text(self.status, text::CACHE_REMOVE_FAILED);
                 }
             }
-            Reply::Search(query, outcome) => {
+            Reply::Search(request, outcome) => {
                 let root = PathBuf::from(get_text(self.root));
                 if !self.dirty.is_empty()
                     || self.live_gap
@@ -480,19 +521,19 @@ impl View {
                         .index
                         .as_ref()
                         .is_none_or(|index| index.root() != root.as_path())
-                    || get_text(self.query) != query
+                    || self.request() != request
                 {
                     self.clear();
                     return;
                 }
                 self.clear();
-                let paths = match outcome {
+                let (paths, limited) = match outcome {
                     Ok(batch) => {
-                        let Some(paths) = batch.display_for(&root, &query) else {
+                        let Some(paths) = batch.display_for_request(&root, &request) else {
                             set_text(self.status, text::WORKER_ERROR);
                             return;
                         };
-                        paths
+                        (paths, batch.is_limited())
                     }
                     Err(error) => {
                         if error == SearchError::Unavailable && self.watcher.is_some() {
@@ -501,7 +542,7 @@ impl View {
                         }
                         let message = match error {
                             SearchError::Cancelled => text::CANCELLED,
-                            SearchError::InvalidQuery => text::QUERY_LIMIT_ERROR,
+                            SearchError::InvalidQuery => text::QUERY_INVALID,
                             SearchError::Unavailable => text::SEARCH_UNAVAILABLE,
                         };
                         set_text(self.status, message);
@@ -515,10 +556,10 @@ impl View {
                 let message = if count != paths.len() {
                     self.clear();
                     text::WORKER_ERROR.into()
+                } else if limited {
+                    format!("{}: {}  |  {}", text::RESULTS, count, text::SEARCH_LIMIT)
                 } else if count == 0 {
                     text::NO_RESULT.into()
-                } else if count == RESULT_LIMIT {
-                    format!("{}: {} (sınır)", text::RESULTS, count)
                 } else {
                     format!("{}: {}", text::RESULTS, count)
                 };
@@ -623,8 +664,8 @@ impl View {
         let Some(index) = self.index.clone() else {
             return;
         };
-        let query = get_text(self.query);
-        if query.is_empty() {
+        let request = self.request();
+        if request.is_empty() {
             set_text(
                 self.status,
                 &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY),
@@ -633,8 +674,8 @@ impl View {
         }
         let binding = self.cache_binding;
         self.launch(TaskKind::Search, move |cancel| {
-            let outcome = cache_store::search(&index, binding, &query, &cancel);
-            Reply::Search(query, outcome)
+            let outcome = cache_store::search(&index, binding, &request, &cancel);
+            Reply::Search(request, outcome)
         });
     }
 }
@@ -670,6 +711,8 @@ unsafe extern "system" fn window_proc(
                     || control == view.root
                     || control == view.query
                     || control == view.cache_mode.0
+                    || control == view.kind_filter.0
+                    || control == view.case_filter.0
                     || view.appearance.is_input(control);
                 // SAFETY: Control is from the current native color message.
                 let disabled = unsafe { IsWindowEnabled(control) } == 0;
@@ -706,7 +749,7 @@ unsafe extern "system" fn window_proc(
             // SAFETY: Win32 supplies a valid writable MINMAXINFO for this message.
             let info = unsafe { &mut *(lparam as *mut MinMaxInfo) };
             info.min_track_size.x = 640;
-            info.min_track_size.y = 520;
+            info.min_track_size.y = 570;
             return 0;
         }
         WM_DESTROY => {
@@ -850,6 +893,10 @@ mod tests {
                 view.cache_mode.select(2);
                 assert_eq!(view.cache_mode.selected(), Some(2));
                 view.cache_mode.select(0);
+                assert_eq!(view.kind_filter.selected(), Some(0));
+                assert_eq!(view.case_filter.selected(), Some(0));
+                view.kind_filter.select(1);
+                view.case_filter.select(1);
                 set_text(view.query, "Çözüm");
                 assert_eq!(get_text(view.query), "Çözüm");
                 assert!(add_result(view.results, &PathBuf::from("fixture.txt")));
@@ -857,9 +904,13 @@ mod tests {
                 for selection in Selection::ALL {
                     view.appearance.preview(selection);
                     assert_eq!(get_text(view.query), "Çözüm");
+                    assert_eq!(view.kind_filter.selected(), Some(1));
+                    assert_eq!(view.case_filter.selected(), Some(1));
                     assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
                 }
                 clear_list(view.results);
+                view.kind_filter.select(0);
+                view.case_filter.select(0);
 
                 // Synthetic folder reply goes through the actual native list
                 // publication path; changing controls rejects a stale reply.
@@ -873,23 +924,39 @@ mod tests {
                 set_text(view.root, &root.to_string_lossy());
                 view.index = Some(Arc::new(index));
                 set_text(view.query, "different");
-                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
-                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
+                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 set_text(view.query, "Çözüm");
-                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
-                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
+                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
+                let request = view.request();
+                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                view.kind_filter.select(2);
+                view.accept_reply(Reply::Search(request, batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
+                view.kind_filter.select(0);
+                let request = view.request();
+                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                view.case_filter.select(2);
+                view.accept_reply(Reply::Search(request, batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
+                view.case_filter.select(0);
                 view.dirty
                     .insert("Çözüm.txt".encode_utf16().collect())
                     .unwrap();
-                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
-                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
+                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 view.dirty = DirtyBatch::default();
                 set_text(view.root, "C:\\different-synthetic-root");
-                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
-                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
+                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 view.invalidate_live();
                 assert!(view.index.is_none());

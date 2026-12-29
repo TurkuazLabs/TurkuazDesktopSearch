@@ -8,7 +8,8 @@
 
 use std::path::{Component, Path, PathBuf};
 use turkuaz_search_core::{
-    valid_relative_path, valid_windows_component, RelativePaths, MAX_RELATIVE_UNITS, PATH_SEPARATOR,
+    valid_relative_path, valid_windows_component, CaseMode, NameQuery, RelativePaths, MAX_QUERY_UNITS,
+    MAX_RELATIVE_UNITS, PATH_SEPARATOR,
 };
 
 /// Name-free search failures.
@@ -19,18 +20,82 @@ pub enum SearchError {
     Unavailable,
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum EntryFilter {
+    #[default]
+    Any,
+    Files,
+    Folders,
+}
+
+/// Raw text plus the independent controls, captured before starting a worker.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SearchRequest {
+    text: String,
+    kind: EntryFilter,
+    case: CaseMode,
+    literal: bool,
+}
+
+impl SearchRequest {
+    pub fn new(text: impl Into<String>, kind: EntryFilter, case: CaseMode) -> Self {
+        Self { text: text.into(), kind, case, literal: false }
+    }
+
+    pub(crate) fn literal(text: &str) -> Self {
+        Self { text: text.to_owned(), kind: EntryFilter::Any, case: CaseMode::Unicode, literal: true }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        if self.literal {
+            self.text.is_empty()
+        } else {
+            self.kind == EntryFilter::Any && self.text.trim().is_empty()
+        }
+    }
+
+    pub(crate) fn compile(&self) -> Result<(NameQuery, EntryFilter), SearchError> {
+        if self.text.encode_utf16().count() > MAX_QUERY_UNITS {
+            return Err(SearchError::InvalidQuery);
+        }
+        let name = if self.literal {
+            NameQuery::literal(&self.text)
+        } else if self.kind != EntryFilter::Any && self.text.trim().is_empty() {
+            NameQuery::parse("*", self.case)
+        } else {
+            NameQuery::parse(&self.text, self.case)
+        }.map_err(|_| SearchError::InvalidQuery)?;
+        let kind = if name.requires_file() {
+            if self.kind == EntryFilter::Folders {
+                return Err(SearchError::InvalidQuery);
+            }
+            EntryFilter::Files
+        } else {
+            self.kind
+        };
+        Ok((name, kind))
+    }
+}
+
 /// Owned result of the existing local folder backend, with its captured scope.
 /// The common path type is structural, not a privilege or identity proof.
 /// No public constructor accepts arbitrary backend messages.
 pub struct ScopedSearchResults {
     root: PathBuf,
-    query: String,
+    request: SearchRequest,
     paths: RelativePaths,
+    limited: bool,
 }
 
 impl ScopedSearchResults {
-    pub(crate) fn new(root: PathBuf, query: String, paths: RelativePaths) -> Self {
-        Self { root, query, paths }
+    pub(crate) fn new(root: PathBuf, request: SearchRequest, paths: RelativePaths, limited: bool) -> Self {
+        Self { root, request, paths, limited }
+    }
+
+    /// True if a result, work or relative-unit budget stopped this batch.
+    /// It does not report rejected candidate counts.
+    pub fn is_limited(&self) -> bool {
+        self.limited
     }
 
     pub fn relative_paths(&self) -> &[Vec<u16>] {
@@ -44,7 +109,11 @@ impl ScopedSearchResults {
     // @reason A serialized path cannot select its own root or escape the selected folder.
     // @contract Native GUI also rejects cancelled worker replies; no filesystem access here.
     pub fn display_for(&self, root: &Path, query: &str) -> Option<Vec<PathBuf>> {
-        if root != self.root.as_path() || query != self.query || !super::normal_root(root) {
+        self.display_for_request(root, &SearchRequest::literal(query))
+    }
+
+    pub fn display_for_request(&self, root: &Path, request: &SearchRequest) -> Option<Vec<PathBuf>> {
+        if root != self.root.as_path() || request != &self.request || !super::normal_root(root) {
             return None;
         }
         self.paths

@@ -17,7 +17,7 @@ use std::path::{Component, Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use turkuaz_desktop_search::{
-    FolderIndex, ScanError, ScopedSearchResults, SearchError, SnapshotBinding, MAX_SNAPSHOT_BYTES,
+    FolderIndex, ScanError, ScopedSearchResults, SearchError, SearchRequest, SnapshotBinding, MAX_SNAPSHOT_BYTES,
 };
 
 const CACHE_FILE: &str = "folder-v1.dpapi";
@@ -573,7 +573,7 @@ pub fn scan(root: &Path, mode: CacheMode, cancel: &AtomicBool) -> Result<ScanOut
 pub fn search(
     index: &FolderIndex,
     binding: Option<SnapshotBinding>,
-    query: &str,
+    request: &SearchRequest,
     cancel: &AtomicBool,
 ) -> Result<ScopedSearchResults, SearchError> {
     let check = || {
@@ -588,7 +588,7 @@ pub fn search(
         Ok(())
     };
     check()?;
-    let results = index.search_batch(query, cancel)?;
+    let results = index.search_request(request, cancel)?;
     check()?;
     Ok(results)
 }

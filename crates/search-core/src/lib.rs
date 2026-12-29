@@ -11,7 +11,9 @@
 #![forbid(unsafe_code)]
 
 mod compact;
+mod query;
 mod relative;
+pub use query::{CaseMode, NameQuery, QueryError, MAX_QUERY_UNITS};
 pub use compact::{
     EntryRef, IndexError, IndexLimit, IndexLimits, MatchVisit, VolumeIndex, VolumeIndexBuilder,
 };
@@ -103,6 +105,34 @@ impl SearchIndex {
             },
         );
         results
+    }
+
+    /// Visit compiled filename matches in insertion order, without filesystem I/O.
+    pub fn visit_query<'a>(
+        &'a self,
+        query: &NameQuery,
+        mut cancelled: impl FnMut() -> bool,
+        mut visit: impl FnMut(&'a Path) -> bool,
+    ) -> MatchVisit {
+        if cancelled() {
+            return MatchVisit::Cancelled;
+        }
+        if query.is_empty() {
+            return MatchVisit::Complete;
+        }
+        for (ordinal, entry) in self.entries.iter().enumerate() {
+            if ordinal % 256 == 0 && cancelled() {
+                return MatchVisit::Cancelled;
+            }
+            if query.matches(&entry.path, &entry.folded_name) && !visit(&entry.path) {
+                return MatchVisit::Stopped;
+            }
+        }
+        if cancelled() {
+            MatchVisit::Cancelled
+        } else {
+            MatchVisit::Complete
+        }
     }
 
     /// Stream path matches without allocating a raw result vector. Cancellation

@@ -17,7 +17,7 @@ Bagimli Oldugu Katman: Documentation
 | P0.04 | USN Journal tracking, restart recovery and rebuild | Draft candidate; in-memory catch-up, rebuild on discontinuity; native acceptance pending |
 | P0.05 | Original desktop UI and privilege boundary | Draft candidate: scoped native UI and current-user folder adapter; three palettes/automatic preferences and raw parent-chain candidate and native root/current-process verification and bounded current-process result publication and shared relative result consumer in the existing native folder GUI implemented; raw-volume/broker authorization, theme render/DPI and interaction acceptance pending |
 | P0.06 | Persistent snapshots and fast startup | P0.06a bounded codec; P0.06b opt-in encrypted Windows storage, native root binding and refresh/removal controls implemented; P0.06c scoped live notification and bounded affected-directory reconciliation candidate; offline freshness, native normal-user runtime and performance acceptance pending |
-| P0.07 | Filters, Unicode and Turkish search behavior | Planned |
+| P0.07 | Filters, Unicode and Turkish search behavior | Candidate: compiled AND/quoted terms, wildcard, extension OR, current file/folder and Unicode/Turkish/sensitive filters in existing window; request binding, budget status and synthetic filename benchmark; interactive and raw NTFS integration acceptance pending |
 | P0.08 | Optional non-NTFS and network folders | Planned |
 | P0.09 | Security, Windows runtime and performance acceptance | Planned |
 | P0.10 | Installer/portable test packaging | Planned |

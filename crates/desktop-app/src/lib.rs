@@ -15,7 +15,8 @@ mod results;
 mod snapshot;
 pub mod theme;
 pub use changes::{decode_notifications, ChangeError, DirtyBatch, MAX_CHANGES, NOTIFY_BYTES};
-pub use results::{ScopedSearchResults, SearchError};
+pub use results::{EntryFilter, ScopedSearchResults, SearchError, SearchRequest};
+pub use turkuaz_search_core::CaseMode;
 pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};
 
 use std::fs::{self, File, Metadata};
@@ -25,7 +26,7 @@ use turkuaz_search_core::{MatchVisit, RelativePathError, RelativePaths, SearchIn
 
 pub const ENTRY_LIMIT: usize = 250_000;
 pub const RESULT_LIMIT: usize = 200;
-pub const QUERY_LIMIT: usize = 512;
+pub const QUERY_LIMIT: usize = turkuaz_search_core::MAX_QUERY_UNITS;
 const CANDIDATE_LIMIT: usize = 1024;
 const RESULT_UNIT_LIMIT: usize = 256 * 1024;
 const DEPTH_LIMIT: usize = 64;
@@ -212,12 +213,20 @@ impl FolderIndex {
         query: &str,
         cancel: &AtomicBool,
     ) -> Result<ScopedSearchResults, SearchError> {
+        self.search_request(&SearchRequest::literal(query), cancel)
+    }
+
+    /// Execute the compiled name query under the current user and bind its
+    /// result to all request options. Type is decided using current metadata.
+    pub fn search_request(
+        &self,
+        request: &SearchRequest,
+        cancel: &AtomicBool,
+    ) -> Result<ScopedSearchResults, SearchError> {
         if cancelled(cancel) {
             return Err(SearchError::Cancelled);
         }
-        if query.encode_utf16().count() > QUERY_LIMIT {
-            return Err(SearchError::InvalidQuery);
-        }
+        let (query, kind) = request.compile()?;
         if !no_reparse(&self.root)
             || fs::canonicalize(&self.root).ok().as_ref() != Some(&self.canonical_root)
         {
@@ -226,15 +235,15 @@ impl FolderIndex {
         let mut paths = RelativePaths::default();
         let mut examined = 0;
         let mut failed = false;
-        let outcome = self.index.visit_matches(
-            query,
+        let outcome = self.index.visit_query(
+            &query,
             || cancelled(cancel),
             |path| {
                 if cancelled(cancel) {
                     return false;
                 }
                 examined += 1;
-                if self.visible(path) {
+                if self.visible(path, kind) {
                     if let Some(relative) = results::relative_units(&self.root, path) {
                         if relative.len() > RESULT_UNIT_LIMIT - paths.total_units() {
                             return false;
@@ -263,8 +272,9 @@ impl FolderIndex {
         }
         Ok(ScopedSearchResults::new(
             self.root.clone(),
-            query.to_owned(),
+            request.clone(),
             paths,
+            outcome == MatchVisit::Stopped,
         ))
     }
 
@@ -276,7 +286,7 @@ impl FolderIndex {
             .unwrap_or_default()
     }
 
-    fn visible(&self, path: &Path) -> bool {
+    fn visible(&self, path: &Path, kind: EntryFilter) -> bool {
         if !path.starts_with(&self.root) || !no_reparse(path) || !within(path, &self.canonical_root)
         {
             return false;
@@ -299,9 +309,9 @@ impl FolderIndex {
             return false;
         }
         if metadata.is_dir() {
-            fs::read_dir(path).is_ok()
+            kind != EntryFilter::Files && fs::read_dir(path).is_ok()
         } else {
-            metadata.is_file() && File::open(path).is_ok()
+            kind != EntryFilter::Folders && metadata.is_file() && File::open(path).is_ok()
         }
     }
 }
@@ -453,4 +463,83 @@ mod tests {
         assert_eq!(index.stats().skipped, 1);
         assert!(index.search("secret", &cancel).is_empty());
     }
+    #[test]
+    fn advanced_extension_filters_only_current_regular_files() {
+        let fixture = Fixture::new();
+        let root = &fixture.0;
+        let file = root.join("Fatura 2026.PDF");
+        let folder = root.join("Fatura 2026 klasor.pdf");
+        fs::write(&file, b"fixture").unwrap();
+        fs::create_dir(&folder).unwrap();
+        fs::write(root.join("Fatura 2025.xlsx"), b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let index = FolderIndex::scan(root, &cancel).unwrap();
+        let request = SearchRequest::new("2026 fatura ext:pdf,xlsx", EntryFilter::Any, CaseMode::Unicode);
+        let batch = index.search_request(&request, &cancel).unwrap();
+        assert_eq!(batch.display_for_request(root, &request), Some(vec![file.clone()]));
+        assert!(!batch.is_limited());
+        let ambiguous = SearchRequest::new("ext:pdf", EntryFilter::Folders, CaseMode::Unicode);
+        assert!(matches!(index.search_request(&ambiguous, &cancel), Err(SearchError::InvalidQuery)));
+        // A saved candidate may change type after indexing. Do not infer type
+        // from its extension or previous catalogue metadata.
+        fs::remove_file(&file).unwrap();
+        fs::create_dir(&file).unwrap();
+        let batch = index.search_request(&request, &cancel).unwrap();
+        assert!(batch.display_for_request(root, &request).unwrap().is_empty());
+        fs::remove_dir(&folder).unwrap();
+        fs::write(&folder, b"fixture").unwrap();
+        let batch = index.search_request(&request, &cancel).unwrap();
+        assert_eq!(batch.display_for_request(root, &request), Some(vec![folder]));
+    }
+
+    #[test]
+    fn type_only_query_and_filter_bound_results() {
+        let fixture = Fixture::new();
+        let root = &fixture.0;
+        let file = root.join("İSTANBUL.txt");
+        let dir = root.join("İSTANBUL");
+        fs::write(&file, b"fixture").unwrap();
+        fs::create_dir(&dir).unwrap();
+        let cancel = AtomicBool::new(false);
+        let index = FolderIndex::scan(root, &cancel).unwrap();
+        let request = SearchRequest::new("istanbul", EntryFilter::Files, CaseMode::Turkish);
+        let batch = index.search_request(&request, &cancel).unwrap();
+        assert_eq!(batch.display_for_request(root, &request), Some(vec![file]));
+        for other in [
+            SearchRequest::new("istanbul", EntryFilter::Folders, CaseMode::Turkish),
+            SearchRequest::new("istanbul", EntryFilter::Files, CaseMode::Unicode),
+            SearchRequest::new("istanbul ", EntryFilter::Files, CaseMode::Turkish),
+        ] {
+            assert!(batch.display_for_request(root, &other).is_none());
+        }
+        assert!(batch.display_for(root, "istanbul").is_none());
+        let only_folders = SearchRequest::new("", EntryFilter::Folders, CaseMode::Unicode);
+        let batch = index.search_request(&only_folders, &cancel).unwrap();
+        assert_eq!(batch.display_for_request(root, &only_folders), Some(vec![dir]));
+        let empty = SearchRequest::new(" ", EntryFilter::Any, CaseMode::Unicode);
+        assert!(index.search_request(&empty, &cancel).unwrap().relative_paths().is_empty());
+    }
+
+    #[test]
+    fn advanced_request_preserves_legacy_literal_behavior_and_reports_limit() {
+        let fixture = Fixture::new();
+        let root = &fixture.0;
+        let file = root.join("2026-rapor.txt");
+        fs::write(&file, b"fixture").unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut index = FolderIndex::scan(root, &cancel).unwrap();
+        assert!(index.search("rapor 2026", &cancel).is_empty());
+        let request = SearchRequest::new("rapor 2026", EntryFilter::Any, CaseMode::Unicode);
+        assert_eq!(index.search_request(&request, &cancel).unwrap().display_for_request(root, &request), Some(vec![file.clone()]));
+        index.index = SearchIndex::new();
+        for _ in 0..CANDIDATE_LIMIT {
+            index.index.insert(root.join("missing-2026-rapor.txt"));
+        }
+        index.index.insert(file);
+        let batch = index.search_request(&request, &cancel).unwrap();
+        assert!(batch.is_limited());
+        assert!(batch.relative_paths().is_empty());
+        assert!(matches!(index.search_request(&request, &AtomicBool::new(true)), Err(SearchError::Cancelled)));
+    }
+
 }

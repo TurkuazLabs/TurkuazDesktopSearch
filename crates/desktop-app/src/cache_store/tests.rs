@@ -96,9 +96,10 @@ fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
         restored.search("new", &cancel),
         vec![fixture.0.join("new.txt")]
     );
-    assert!(search(&restored, Some(binding), "new", &cancel).is_ok());
+    let request = SearchRequest::new("new", turkuaz_desktop_search::EntryFilter::Any, turkuaz_desktop_search::CaseMode::Unicode);
+    assert!(search(&restored, Some(binding), &request, &cancel).is_ok());
     assert!(matches!(
-        search(&restored, None, "new", &cancel),
+        search(&restored, None, &request, &cancel),
         Err(SearchError::Unavailable)
     ));
     let incorrect = SnapshotBinding {
@@ -106,7 +107,7 @@ fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
         file_id: [0; 16],
     };
     assert!(matches!(
-        search(&restored, Some(incorrect), "new", &cancel),
+        search(&restored, Some(incorrect), &request, &cancel),
         Err(SearchError::Unavailable)
     ));
     assert_eq!(fs::read_dir(&storage.0).unwrap().count(), 1);

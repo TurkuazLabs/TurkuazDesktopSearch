@@ -88,6 +88,10 @@ No private standard document or runtime network lookup is required.
 P0.06a implements a bounded folder snapshot codec. P0.06b adds optional current-user encrypted storage on the existing window, with three modes: memory only (default), use saved index or scan, and refresh from disk. Remove saved cache deletes only the application snapshot, not the in-memory index or searched files. Cached candidate counts are marked stale; paths added while closed may be missing until refresh. P0.06c tracks the explicitly selected scope after Tara, reconciling dirty directories and rerunning the current query without walking unchanged descendant trees. If notification continuity is lost or a bounded reconcile fails, clear results and require Tara again. Tracking unavailable at startup is reported; manual scan mode remains usable.
 See [folder snapshots](folder-snapshots.md).
 
+## Advanced query controls
+
+After scanning, type a name, multiple terms, quoted phrase, wildcard or `ext:` filter. Select all/files/folders and Unicode/Turkish/sensitive matching in the existing window. The query and both controls are captured together for each worker. Changing any of them clears old results. The status reports bounded incomplete searches rather than falsely implying that every matching item was examined. No query or filter history is saved. See [advanced queries](advanced-query.md).
+
 ## Acceptance matrix
 
 | Check | Candidate coverage |
