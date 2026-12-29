@@ -346,8 +346,23 @@ fn startup_cancel_and_unavailable_restore_workspace_without_results() {
     view.general_fixture_roots = Some(vec![fixture.0.clone()]);
     view.begin_startup();
     assert!(view.startup.active());
+    let cancelled_task = view.task.as_ref().unwrap().cancel.clone();
     view.command(STOP);
-    wait_until(&mut view, |v| !v.startup.active());
+    // No worker completion is consumed by the command itself. Cancellation
+    // restores the workspace even if a filesystem call has not returned.
+    assert!(!view.startup.active());
+    assert!(cancelled_task.load(Ordering::Relaxed));
+    assert_eq!(get_text(view.status), text::CANCELLING);
+    assert_eq!(unsafe { IsWindowEnabled(view.start) }, 0);
+    assert_eq!(unsafe { IsWindowEnabled(view.query) }, 1);
+    view.menu.assert_layout();
+    view.command(START);
+    view.begin_startup();
+    assert!(Arc::ptr_eq(
+        &cancelled_task,
+        &view.task.as_ref().unwrap().cancel
+    ));
+    wait_until(&mut view, |v| v.task.is_none());
     assert!(view.general.is_none());
     assert_eq!(rows(&view), 0);
     assert_eq!(get_text(view.status), text::CANCELLED);

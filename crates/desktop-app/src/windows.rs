@@ -657,6 +657,13 @@ impl View {
             self.pending = None;
             self.clear();
             set_text(self.status, text::CANCELLING);
+            // @dev-id TDS-STARTUP-002
+            // A blocked filesystem call cannot be forcibly interrupted. Restore
+            // the workspace immediately, but keep the cancelled task slot until
+            // its actual reply/disconnect; no second worker or stale publication.
+            if self.startup.active() {
+                self.finish_startup();
+            }
         }
     }
 
