@@ -59,3 +59,8 @@ pub const CACHE_RESTORED: &str = "Önbellekten (eski olabilir)";
 pub const CACHE_REMOVING: &str = "Kayıtlı önbellek siliniyor…";
 pub const CACHE_REMOVED: &str = "Kayıtlı önbellek kaldırıldı.";
 pub const CACHE_REMOVE_FAILED: &str = "TDS-11: Kayıtlı önbellek kaldırılamadı.";
+
+pub const LIVE_ACTIVE: &str = "Canlı takip açık";
+pub const LIVE_UNAVAILABLE: &str = "Canlı takip kullanılamıyor";
+pub const LIVE_UPDATING: &str = "İndeks değişiklikleri işleniyor…";
+pub const LIVE_GAP: &str = "TDS-12: Canlı indeks doğrulanamadı. Yeniden tarayın.";

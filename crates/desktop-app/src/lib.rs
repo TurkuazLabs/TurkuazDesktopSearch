@@ -10,9 +10,11 @@
 
 #![forbid(unsafe_code)]
 
+mod changes;
 mod results;
 mod snapshot;
 pub mod theme;
+pub use changes::{decode_notifications, ChangeError, DirtyBatch, MAX_CHANGES, NOTIFY_BYTES};
 pub use results::{ScopedSearchResults, SearchError};
 pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};
 

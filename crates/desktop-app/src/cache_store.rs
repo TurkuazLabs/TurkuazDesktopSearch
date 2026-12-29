@@ -321,7 +321,7 @@ fn check_directory(path: &Path) -> CacheResult<()> {
 // @purpose Bind the selected folder to its full native identity, not a cache-supplied ID.
 // @reason A drive letter or path can be reused by a different directory.
 // @contract No content or write rights; same-user best-effort checks, not an ACL broker.
-fn root_binding(root: &Path) -> CacheResult<SnapshotBinding> {
+pub(crate) fn root_binding(root: &Path) -> CacheResult<SnapshotBinding> {
     check_directory(root)?;
     let handle = OpenOptions::new()
         .read(true)
@@ -330,6 +330,12 @@ fn root_binding(root: &Path) -> CacheResult<SnapshotBinding> {
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
         .open(root)
         .map_err(|_| CacheError::Unavailable)?;
+    let binding = binding_for_handle(&handle)?;
+    check_directory(root)?;
+    Ok(binding)
+}
+
+pub(crate) fn binding_for_handle(handle: &fs::File) -> CacheResult<SnapshotBinding> {
     let metadata = handle.metadata().map_err(|_| CacheError::Unavailable)?;
     if !metadata.is_dir() || !plain(&metadata) {
         return Err(CacheError::Invalid);
@@ -347,7 +353,6 @@ fn root_binding(root: &Path) -> CacheResult<SnapshotBinding> {
     if success == 0 || info.volume_serial == 0 || info.file_id == [0; 16] {
         return Err(CacheError::Unavailable);
     }
-    check_directory(root)?;
     Ok(SnapshotBinding {
         volume_serial: info.volume_serial,
         file_id: info.file_id,
@@ -575,8 +580,8 @@ pub fn search(
         if cancel.load(Ordering::Relaxed) {
             return Err(SearchError::Cancelled);
         }
-        if index.is_cached()
-            && binding.is_none_or(|expected| root_binding(index.root()).ok() != Some(expected))
+        if (index.is_cached() && binding.is_none())
+            || binding.is_some_and(|expected| root_binding(index.root()).ok() != Some(expected))
         {
             return Err(SearchError::Unavailable);
         }

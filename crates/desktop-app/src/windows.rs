@@ -8,9 +8,10 @@
 
 use crate::{
     appearance::{Appearance, Combo},
-    cache_store::{self, CacheError, CacheMode, CacheStatus, ScanOutcome},
+    cache_store::{self, CacheError, CacheMode, CacheStatus},
     native::*,
     native_theme as nt, text,
+    watch::{self, WatchedScan, Watcher},
 };
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -23,7 +24,7 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::theme::Preferences;
 use turkuaz_desktop_search::{
-    FolderIndex, ScanError, ScopedSearchResults, SearchError, QUERY_LIMIT, RESULT_LIMIT,
+    ChangeError, DirtyBatch, FolderIndex, ScanError, ScopedSearchResults, SearchError, QUERY_LIMIT, RESULT_LIMIT,
 };
 
 const ROOT_EDIT: usize = 101;
@@ -36,15 +37,24 @@ const TIMER: usize = 1;
 const DEBOUNCE: Duration = Duration::from_millis(200);
 
 enum Reply {
-    Scan(Result<ScanOutcome, ScanError>),
+    Scan(Result<WatchedScan, ScanError>),
+    Reconciled(Result<FolderIndex, ChangeError>),
     CacheRemoved(Result<(), CacheError>),
     Search(String, Result<ScopedSearchResults, SearchError>),
+}
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum TaskKind {
+    Scan,
+    Search,
+    Reconcile,
+    RemoveCache,
 }
 
 struct Task {
     cancel: Arc<AtomicBool>,
     reply: Receiver<Reply>,
-    scanning: bool,
+    kind: TaskKind,
 }
 
 impl Task {
@@ -69,6 +79,10 @@ struct View {
     index: Option<Arc<FolderIndex>>,
     cache_status: CacheStatus,
     cache_binding: Option<turkuaz_desktop_search::SnapshotBinding>,
+    watcher: Option<Watcher>,
+    dirty: DirtyBatch,
+    live_updated: bool,
+    live_gap: bool,
     task: Option<Task>,
     pending: Option<Instant>,
 }
@@ -175,6 +189,10 @@ impl View {
             index: None,
             cache_status: CacheStatus::Disabled,
             cache_binding: None,
+            watcher: None,
+            dirty: DirtyBatch::default(),
+            live_updated: false,
+            live_gap: false,
             task: None,
             pending: None,
         })
@@ -202,7 +220,7 @@ impl View {
     }
 
     fn controls(&self) {
-        let scanning = self.task.as_ref().is_some_and(|task| task.scanning);
+        let scanning = self.task.as_ref().is_some_and(|task| task.kind != TaskKind::Search);
         // SAFETY: Same-thread control handles are valid until window destruction.
         unsafe {
             EnableWindow(self.root, i32::from(!scanning));
@@ -220,9 +238,9 @@ impl View {
 
     fn launch(
         &mut self,
-        scanning: bool,
+        kind: TaskKind,
         job: impl FnOnce(Arc<AtomicBool>) -> Reply + Send + 'static,
-    ) {
+    ) -> bool {
         let cancel = Arc::new(AtomicBool::new(false));
         let worker_cancel = Arc::clone(&cancel);
         let (tx, rx) = mpsc::channel();
@@ -234,14 +252,15 @@ impl View {
             });
         if spawned.is_err() {
             set_text(self.status, text::WORKER_ERROR);
-            return;
+            return false;
         }
         self.task = Some(Task {
             cancel,
             reply: rx,
-            scanning,
+            kind,
         });
         self.controls();
+        true
     }
 
     fn start(&mut self) {
@@ -249,6 +268,10 @@ impl View {
             return;
         }
         self.index = None;
+        self.watcher = None;
+        self.dirty = DirtyBatch::default();
+        self.live_updated = false;
+        self.live_gap = false;
         self.cache_status = CacheStatus::Disabled;
         self.cache_binding = None;
         self.pending = None;
@@ -268,8 +291,8 @@ impl View {
                 text::CACHE_WORKING
             },
         );
-        self.launch(true, move |cancel| {
-            Reply::Scan(cache_store::scan(&root, mode, &cancel))
+        self.launch(TaskKind::Scan, move |cancel| {
+            Reply::Scan(watch::scan(&root, mode, &cancel))
         });
         self.controls();
     }
@@ -280,12 +303,16 @@ impl View {
         }
         self.pending = None;
         set_text(self.status, text::CACHE_REMOVING);
-        self.launch(true, move |cancel| {
+        self.launch(TaskKind::RemoveCache, move |cancel| {
             Reply::CacheRemoved(cache_store::remove_saved(&cancel))
         });
     }
 
     fn stop(&mut self) {
+        if self.task.as_ref().is_some_and(|task| task.kind == TaskKind::Reconcile) {
+            self.invalidate_live();
+            return;
+        }
         if let Some(task) = &self.task {
             task.cancel();
             self.pending = None;
@@ -299,6 +326,10 @@ impl View {
             task.cancel();
         }
         self.index = None;
+        self.watcher = None;
+        self.dirty = DirtyBatch::default();
+        self.live_updated = false;
+        self.live_gap = false;
         self.cache_status = CacheStatus::Disabled;
         self.cache_binding = None;
         self.pending = None;
@@ -313,7 +344,9 @@ impl View {
             return;
         }
         if let Some(task) = &self.task {
-            task.cancel();
+            if task.kind == TaskKind::Search {
+                task.cancel();
+            }
         }
         self.pending = Some(Instant::now());
         set_text(self.status, text::SEARCHING);
@@ -339,8 +372,16 @@ impl View {
         let Some(index) = &self.index else {
             return text::INITIAL.into();
         };
+        let live = if self.watcher.is_some() {
+            text::LIVE_ACTIVE
+        } else {
+            text::LIVE_UNAVAILABLE
+        };
         if index.is_cached() {
-            return format!("{}: {}", text::CACHE_RESTORED, index.stats().indexed);
+            return format!("{}: {}  |  {}", text::CACHE_RESTORED, index.stats().indexed, live);
+        }
+        if self.live_updated {
+            return format!("{}: {}  |  {}", text::INDEXED, index.stats().indexed, live);
         }
         let status = format!(
             "{}: {}  |  {}: {}",
@@ -349,16 +390,18 @@ impl View {
             text::SKIPPED,
             index.stats().skipped
         );
-        match self.cache_status {
+        let status = match self.cache_status {
             CacheStatus::Saved => format!("{}  |  {}", status, text::CACHE_SAVED),
             CacheStatus::NotSaved => format!("{}  |  {}", status, text::CACHE_NOT_SAVED),
             _ => status,
-        }
+        };
+        format!("{}  |  {}", status, live)
     }
 
     fn accept_reply(&mut self, response: Reply) {
         match response {
-            Reply::Scan(Ok(outcome)) => {
+            Reply::Scan(Ok(scan)) => {
+                let outcome = scan.outcome;
                 let index = outcome.index;
                 let root = PathBuf::from(get_text(self.root));
                 if index.root() != root.as_path() {
@@ -369,8 +412,12 @@ impl View {
                     return;
                 }
                 self.cache_status = outcome.cache;
-                self.cache_binding = outcome.binding;
+                self.cache_binding = scan.watcher.as_ref().map(Watcher::binding).or(outcome.binding);
+                self.watcher = scan.watcher;
                 self.index = Some(Arc::new(index));
+                if !self.collect_changes() {
+                    return;
+                }
                 set_text(
                     self.status,
                     &format!("{}  |  {}", self.scan_status(), text::EMPTY_QUERY),
@@ -389,6 +436,15 @@ impl View {
                 };
                 set_text(self.status, message);
             }
+            Reply::Reconciled(Ok(index)) => {
+                self.index = Some(Arc::new(index));
+                self.live_updated = true;
+                // The saved file, if any, still describes the earlier scan.
+                self.cache_status = CacheStatus::Disabled;
+                self.pending = Some(Instant::now());
+                set_text(self.status, &self.scan_status());
+            }
+            Reply::Reconciled(Err(_)) => self.invalidate_live(),
             Reply::CacheRemoved(outcome) => {
                 if outcome.is_ok() {
                     if self.cache_status == CacheStatus::Saved {
@@ -401,7 +457,7 @@ impl View {
             }
             Reply::Search(query, outcome) => {
                 let root = PathBuf::from(get_text(self.root));
-                if self
+                if !self.dirty.is_empty() || self.live_gap || self
                     .index
                     .as_ref()
                     .is_none_or(|index| index.root() != root.as_path())
@@ -420,6 +476,10 @@ impl View {
                         paths
                     }
                     Err(error) => {
+                        if error == SearchError::Unavailable && self.watcher.is_some() {
+                            self.invalidate_live();
+                            return;
+                        }
                         let message = match error {
                             SearchError::Cancelled => text::CANCELLED,
                             SearchError::InvalidQuery => text::QUERY_LIMIT_ERROR,
@@ -451,31 +511,91 @@ impl View {
         }
     }
 
+    fn invalidate_live(&mut self) {
+        if let Some(task) = &self.task {
+            task.cancel();
+        }
+        self.index = None;
+        self.watcher = None;
+        self.dirty = DirtyBatch::default();
+        self.cache_binding = None;
+        self.pending = None;
+        self.live_gap = true;
+        self.clear();
+        set_text(self.status, text::LIVE_GAP);
+        self.controls();
+    }
+
+    fn collect_changes(&mut self) -> bool {
+        if let Some(watcher) = &self.watcher {
+            if watcher.drain(&mut self.dirty).is_err() {
+                self.invalidate_live();
+                return false;
+            }
+        }
+        if !self.dirty.is_empty() {
+            self.clear();
+            if let Some(task) = &self.task {
+                if task.kind == TaskKind::Search {
+                    task.cancel();
+                }
+            }
+            set_text(self.status, text::LIVE_UPDATING);
+        }
+        !self.live_gap
+    }
+
     // @dev-id TDS-UI-001
     // @purpose Keep filesystem work off the UI thread and reject stale results.
     // @reason Typing, cancelling or changing the root must not disclose older results.
     // @contract At most one background operation, with cooperative cancellation.
     fn tick(&mut self) {
         self.appearance.refresh(false);
+        self.collect_changes();
         if let Some(task) = &self.task {
             let reply = task.reply.try_recv();
             let cancelled = task.cancel.load(Ordering::Relaxed);
+            let kind = task.kind;
             match reply {
                 Err(TryRecvError::Empty) => return,
                 result => {
                     self.task = None;
-                    if cancelled {
-                        if self.pending.is_none() {
+                    if self.live_gap {
+                        set_text(self.status, text::LIVE_GAP);
+                    } else if cancelled {
+                        if kind == TaskKind::Reconcile {
+                            self.invalidate_live();
+                        } else if self.pending.is_none() && self.dirty.is_empty() {
                             set_text(self.status, text::CANCELLED);
                         }
                     } else if let Ok(response) = result {
                         self.accept_reply(response);
+                    } else if kind == TaskKind::Reconcile {
+                        self.invalidate_live();
                     } else {
                         set_text(self.status, text::WORKER_ERROR);
                     }
                     self.controls();
                 }
             }
+        }
+        if self.live_gap {
+            return;
+        }
+        if !self.dirty.is_empty() {
+            let (Some(index), Some(binding)) = (self.index.clone(), self.cache_binding) else {
+                self.invalidate_live();
+                return;
+            };
+            let batch = std::mem::take(&mut self.dirty);
+            self.pending = None;
+            set_text(self.status, text::LIVE_UPDATING);
+            if !self.launch(TaskKind::Reconcile, move |cancel| {
+                Reply::Reconciled(watch::reconcile(&index, binding, &batch, &cancel))
+            }) {
+                self.invalidate_live();
+            }
+            return;
         }
         if self.pending.is_none_or(|time| time.elapsed() < DEBOUNCE) {
             return;
@@ -493,7 +613,7 @@ impl View {
             return;
         }
         let binding = self.cache_binding;
-        self.launch(false, move |cancel| {
+        self.launch(TaskKind::Search, move |cancel| {
             let outcome = cache_store::search(&index, binding, &query, &cancel);
             Reply::Search(query, outcome)
         });
@@ -741,9 +861,18 @@ mod tests {
                 let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
                 view.accept_reply(Reply::Search("Çözüm".into(), batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
+                view.dirty.insert("Çözüm.txt".encode_utf16().collect()).unwrap();
+                let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
+                view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
+                view.dirty = DirtyBatch::default();
                 set_text(view.root, "C:\\different-synthetic-root");
                 let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
                 view.accept_reply(Reply::Search("Çözüm".into(), batch));
+                assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
+                view.invalidate_live();
+                assert!(view.index.is_none());
+                assert!(view.live_gap);
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 std::fs::remove_dir_all(root).unwrap();
             }

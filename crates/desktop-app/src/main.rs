@@ -19,6 +19,8 @@ mod native_theme;
 #[cfg(windows)]
 mod text;
 #[cfg(windows)]
+mod watch;
+#[cfg(windows)]
 mod windows;
 
 #[cfg(windows)]

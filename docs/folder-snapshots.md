@@ -63,8 +63,7 @@ or renamed paths; deleted or inaccessible candidates are filtered by the
 existing current-user disclosure checks. The root is rechecked at both ends,
 but its physical identity is supplied and must be checked by the native
 adapter around each operation. No durable permission, cross-user isolation
-proof, race-free filesystem view, automatic incremental scan or complete
-freshness is claimed. A restored catalogue cannot be encoded again as though
+proof, race-free filesystem view, or complete freshness is claimed. P0.06c watches changes after the explicit scan starts, but does not replay offline changes or automatically update the saved snapshot; see [live folder tracking](folder-live.md). A restored catalogue cannot be encoded again as though
 freshly scanned. Its indexed count describes restored candidates; skipped
 count is not retained and must not be represented as a new scan statistic.
 
