@@ -53,7 +53,7 @@ function Assert-X64Gui([string]$Path) {
         $stream.Position = $peOffset + 20
         $optionalSize = $reader.ReadUInt16()
         $characteristics = $reader.ReadUInt16()
-        if ($optionalSize -lt 70 -or ($peOffset + 24 + $optionalSize) -gt $stream.Length -or
+        if ($optionalSize -lt 240 -or ($peOffset + 24 + $optionalSize) -gt $stream.Length -or
             ($characteristics -band 0x0002) -eq 0 -or ($characteristics -band 0x2000) -ne 0) {
             throw 'Invalid PE executable characteristics.'
         }
@@ -64,6 +64,13 @@ function Assert-X64Gui([string]$Path) {
         $stream.Position = $peOffset + 24 + 68
         if ($reader.ReadUInt16() -ne 2) {
             throw 'Expected Windows GUI subsystem.'
+        }
+        # PE32+ data-directory table must be present; this application is native Rust.
+        $stream.Position = $peOffset + 24 + 108
+        if ($reader.ReadUInt32() -lt 16) { throw 'Incomplete PE data directories.' }
+        $stream.Position = $peOffset + 24 + 112 + (14 * 8)
+        if ($reader.ReadUInt32() -ne 0 -or $reader.ReadUInt32() -ne 0) {
+            throw 'Unexpected CLR runtime directory in native desktop executable.'
         }
     }
     finally {
@@ -127,7 +134,7 @@ try {
     Copy-Item -LiteralPath (Join-Path $root 'LICENSE') -Destination $stage
 
     $sourceZip = Join-Path $stage 'source.zip'
-    git archive --format=zip "--output=$sourceZip" $sha
+    git -c core.autocrlf=false -c core.eol=lf archive --format=zip "--output=$sourceZip" $sha
     Assert-NativeSuccess 'Exact MPL source archive'
     $sourceUrl = "https://github.com/TurkuazLabs/TurkuazDesktopSearch/tree/$sha"
     $readme = @"
@@ -136,7 +143,8 @@ QA-TEST-ONLY / İMZASIZ TEST PAKETİ
 
 1. ZIP içeriğini yeni bir klasöre çıkarın.
 2. turkuaz-desktop-search.exe dosyasını normal kullanıcı olarak açın.
-   Yönetici olarak çalıştırmayın. Windows güvenlik uyarılarını atlamayın.
+   Yönetici olarak çalıştırmayın. Windows veya antivirüs uyarılarını atlamayın.
+   Antivirüs uyarısı varsa çalıştırmayın; dosya adı, SHA-256 ve uyarıyı kaydedin.
 3. Doğrudan dosya adını yazın. İlk genel aramada erişilebilir yerel sabit
    diskler sınırlı olarak dizinlenir; ilerleme gösterilir. Yeni dosyalar
    için Yenile / Tara kullanın. Örnek: rapor ext:pdf veya *.xlsx
@@ -222,8 +230,39 @@ SHA-256 ve QA kanıtı dış GitHub Actions paketindeki dosyalardadır.
     Assert-X64Gui (Join-Path $relocated $exeName)
     $sourceArchive = [IO.Compression.ZipFile]::OpenRead((Join-Path $relocated 'source.zip'))
     try {
-        foreach ($name in @('Cargo.toml', 'Cargo.lock', 'LICENSE', 'crates/desktop-app/src/main.rs', 'scripts/package-windows-qa.ps1')) {
-            if ($null -eq $sourceArchive.GetEntry($name)) { throw "Missing source entry: $name" }
+        # TDS-QA-001: bind every archived source blob to the exact Git tree.
+        $treeRows = @(git ls-tree -r --full-tree $sha)
+        Assert-NativeSuccess 'Git source tree inventory'
+        $entries = @($sourceArchive.Entries | Where-Object { $_.Name -ne '' })
+        if ($treeRows.Count -eq 0 -or $entries.Count -ne $treeRows.Count) {
+            throw 'Source archive file count differs from Git tree.'
+        }
+        foreach ($row in $treeRows) {
+            if ($row -cnotmatch '^100(?:644|755) blob ([0-9a-f]{40})\t([A-Za-z0-9_./-]+)$') {
+                throw 'Unexpected source tree entry.'
+            }
+            $expectedBlob = $Matches[1]
+            $name = $Matches[2]
+            $entry = $sourceArchive.GetEntry($name)
+            if ($null -eq $entry) { throw "Missing source entry: $name" }
+            $hash = [System.Security.Cryptography.IncrementalHash]::CreateHash(
+                [System.Security.Cryptography.HashAlgorithmName]::SHA1)
+            $entryStream = $entry.Open()
+            try {
+                $hash.AppendData([Text.Encoding]::ASCII.GetBytes("blob $($entry.Length)`0"))
+                $buffer = [byte[]]::new(65536)
+                while (($count = $entryStream.Read($buffer, 0, $buffer.Length)) -gt 0) {
+                    $hash.AppendData($buffer, 0, $count)
+                }
+                $actualBlob = [Convert]::ToHexString($hash.GetHashAndReset()).ToLowerInvariant()
+                if ($actualBlob -cne $expectedBlob) {
+                    throw "Source blob differs from Git: $name"
+                }
+            }
+            finally {
+                $entryStream.Dispose()
+                $hash.Dispose()
+            }
         }
     }
     finally { $sourceArchive.Dispose() }
@@ -247,6 +286,9 @@ SHA-256 ve QA kanıtı dış GitHub Actions paketindeki dosyalardadır.
         gates = @{
             locked_offline_build = 'PASS'
             pe_x64_gui = 'PASS'
+            pe_native_no_clr = 'PASS'
+            source_blob_identity = 'PASS'
+            antivirus_validation = 'NOT_RUN'
             exact_source_archive = 'PASS'
             archive_inventory = 'PASS'
             static_relocation_and_hashes = 'PASS'
@@ -265,7 +307,7 @@ SHA-256 ve QA kanıtı dış GitHub Actions paketindeki dosyalardadır.
     Write-Output "TDS_QA_COMMIT=$sha"
     Write-Output "TDS_QA_ZIP=$zipName bytes=$($receipt.archive.size_bytes) sha256=$($receipt.archive.sha256)"
     Write-Output "TDS_QA_EXE=$exeName bytes=$((Get-Item -LiteralPath $builtExe).Length) sha256=$exeHash signature=$signature"
-    Write-Output 'TDS_QA_PACKAGE=PASS static_relocation=PASS normal_user_runtime=NOT_RUN installer=NOT_RUN'
+    Write-Output 'TDS_QA_PACKAGE=PASS static_relocation=PASS native_no_clr=PASS source_blob_identity=PASS antivirus_validation=NOT_RUN normal_user_runtime=NOT_RUN installer=NOT_RUN'
     Add-Content -LiteralPath $env:GITHUB_OUTPUT -Encoding utf8 -Value @(
         "short_sha=$shortSha"
         "artifact_path=target/windows-qa/$runKey/artifact"
