@@ -16,7 +16,9 @@ use std::os::windows::io::AsRawHandle;
 use std::path::{Component, Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use turkuaz_desktop_search::{FolderIndex, ScanError, ScopedSearchResults, SearchError, SnapshotBinding, MAX_SNAPSHOT_BYTES};
+use turkuaz_desktop_search::{
+    FolderIndex, ScanError, ScopedSearchResults, SearchError, SnapshotBinding, MAX_SNAPSHOT_BYTES,
+};
 
 const CACHE_FILE: &str = "folder-v1.dpapi";
 const VENDOR_DIR: &str = "TurkuazLabs";
@@ -213,14 +215,33 @@ fn crypt(input: &mut [u8], encrypt: bool) -> CacheResult<Vec<u8>> {
         size: entropy_bytes.len() as u32,
         data: entropy_bytes.as_mut_ptr(),
     };
-    let mut output = DpapiOutput(DataBlob { size: 0, data: null_mut() });
+    let mut output = DpapiOutput(DataBlob {
+        size: 0,
+        data: null_mut(),
+    });
     // SAFETY: Both input buffers and structs stay alive through the synchronous API.
     // The OS allocates output; DpapiOutput owns it on every return path.
     let success = unsafe {
         if encrypt {
-            CryptProtectData(&mut source, null(), &mut entropy, null_mut(), null_mut(), PROTECT_UI_FORBIDDEN, &mut output.0)
+            CryptProtectData(
+                &mut source,
+                null(),
+                &mut entropy,
+                null_mut(),
+                null_mut(),
+                PROTECT_UI_FORBIDDEN,
+                &mut output.0,
+            )
         } else {
-            CryptUnprotectData(&mut source, null_mut(), &mut entropy, null_mut(), null_mut(), PROTECT_UI_FORBIDDEN, &mut output.0)
+            CryptUnprotectData(
+                &mut source,
+                null_mut(),
+                &mut entropy,
+                null_mut(),
+                null_mut(),
+                PROTECT_UI_FORBIDDEN,
+                &mut output.0,
+            )
         }
     };
     let len = output.0.size as usize;
@@ -228,7 +249,9 @@ fn crypt(input: &mut [u8], encrypt: bool) -> CacheResult<Vec<u8>> {
         return Err(CacheError::Invalid);
     }
     let mut bytes = Vec::new();
-    bytes.try_reserve_exact(len).map_err(|_| CacheError::Unavailable)?;
+    bytes
+        .try_reserve_exact(len)
+        .map_err(|_| CacheError::Unavailable)?;
     // SAFETY: Successful DPAPI call returned len readable bytes at this pointer.
     bytes.extend_from_slice(unsafe { std::slice::from_raw_parts(output.0.data, len) });
     Ok(bytes)
@@ -268,7 +291,9 @@ fn local_app_data() -> CacheResult<PathBuf> {
         return Err(CacheError::Invalid);
     }
     // SAFETY: The terminated allocation remains owned by KnownPath.
-    let result = PathBuf::from(OsString::from_wide(unsafe { std::slice::from_raw_parts(path.0, len) }));
+    let result = PathBuf::from(OsString::from_wide(unsafe {
+        std::slice::from_raw_parts(path.0, len)
+    }));
     check_directory(&result)?;
     Ok(result)
 }
@@ -280,7 +305,9 @@ fn plain(metadata: &Metadata) -> bool {
 fn check_directory(path: &Path) -> CacheResult<()> {
     if !path.is_absolute()
         || !fixed_drive(path)
-        || path.components().any(|part| matches!(part, Component::ParentDir))
+        || path
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
         || !path.ancestors().filter(|p| p.has_root()).all(|p| {
             fs::symlink_metadata(p).is_ok_and(|metadata| metadata.is_dir() && plain(&metadata))
         })
@@ -310,13 +337,21 @@ fn root_binding(root: &Path) -> CacheResult<SnapshotBinding> {
     let mut info = FileIdInfo::default();
     // SAFETY: Directory handle is alive, output is the documented FILE_ID_INFO layout.
     let success = unsafe {
-        GetFileInformationByHandleEx(handle.as_raw_handle(), FILE_ID_INFO_CLASS, (&mut info as *mut FileIdInfo).cast(), std::mem::size_of::<FileIdInfo>() as u32)
+        GetFileInformationByHandleEx(
+            handle.as_raw_handle(),
+            FILE_ID_INFO_CLASS,
+            (&mut info as *mut FileIdInfo).cast(),
+            std::mem::size_of::<FileIdInfo>() as u32,
+        )
     };
     if success == 0 || info.volume_serial == 0 || info.file_id == [0; 16] {
         return Err(CacheError::Unavailable);
     }
     check_directory(root)?;
-    Ok(SnapshotBinding { volume_serial: info.volume_serial, file_id: info.file_id })
+    Ok(SnapshotBinding {
+        volume_serial: info.volume_serial,
+        file_id: info.file_id,
+    })
 }
 
 struct Store {
@@ -377,7 +412,9 @@ impl Store {
             return Err(CacheError::Invalid);
         }
         let mut bytes = Vec::new();
-        file.take(MAX_CIPHER_BYTES as u64 + 1).read_to_end(&mut bytes).map_err(|_| CacheError::Unavailable)?;
+        file.take(MAX_CIPHER_BYTES as u64 + 1)
+            .read_to_end(&mut bytes)
+            .map_err(|_| CacheError::Unavailable)?;
         if bytes.is_empty() || bytes.len() > MAX_CIPHER_BYTES {
             return Err(CacheError::Invalid);
         }
@@ -395,8 +432,16 @@ impl Store {
             return Err(CacheError::Invalid);
         }
         let (target, _) = self.target()?;
-        let temporary = self.directory.join(format!("folder-v1-{}-{}.tmp", std::process::id(), TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)));
-        let mut file = OpenOptions::new().write(true).create_new(true).open(&temporary).map_err(|_| CacheError::Unavailable)?;
+        let temporary = self.directory.join(format!(
+            "folder-v1-{}-{}.tmp",
+            std::process::id(),
+            TEMP_SEQUENCE.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .map_err(|_| CacheError::Unavailable)?;
         let mut cleanup = TemporaryFile(Some(temporary));
         let written = file.write_all(&encrypted.0).and_then(|()| file.sync_all());
         drop(file);
@@ -423,8 +468,11 @@ struct TemporaryFile(Option<PathBuf>);
 impl Drop for TemporaryFile {
     fn drop(&mut self) {
         if let Some(path) = &self.0 {
-            if path.parent().is_some_and(|parent| check_directory(parent).is_ok())
-                && fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file() && plain(&metadata))
+            if path
+                .parent()
+                .is_some_and(|parent| check_directory(parent).is_ok())
+                && fs::symlink_metadata(path)
+                    .is_ok_and(|metadata| metadata.is_file() && plain(&metadata))
             {
                 let _ = fs::remove_file(path);
             }
@@ -432,7 +480,10 @@ impl Drop for TemporaryFile {
     }
 }
 
-fn try_restore(root: &Path, cancel: &AtomicBool) -> CacheResult<Option<(FolderIndex, SnapshotBinding)>> {
+fn try_restore(
+    root: &Path,
+    cancel: &AtomicBool,
+) -> CacheResult<Option<(FolderIndex, SnapshotBinding)>> {
     check_cancel(cancel)?;
     let binding = root_binding(root)?;
     let Some(store) = Store::locate(false)? else {
@@ -443,7 +494,8 @@ fn try_restore(root: &Path, cancel: &AtomicBool) -> CacheResult<Option<(FolderIn
     };
     let bytes = unprotect(encrypted)?;
     check_cancel(cancel)?;
-    let index = FolderIndex::restore_snapshot(root, binding, &bytes, cancel).map_err(|_| CacheError::Invalid)?;
+    let index = FolderIndex::restore_snapshot(root, binding, &bytes, cancel)
+        .map_err(|_| CacheError::Invalid)?;
     if root_binding(root)? != binding {
         return Err(CacheError::Invalid);
     }
@@ -456,7 +508,9 @@ fn try_save(index: &FolderIndex, binding: SnapshotBinding, cancel: &AtomicBool) 
     if root_binding(index.root())? != binding {
         return Err(CacheError::Invalid);
     }
-    let bytes = index.encode_snapshot(binding, cancel).map_err(|_| CacheError::Invalid)?;
+    let bytes = index
+        .encode_snapshot(binding, cancel)
+        .map_err(|_| CacheError::Invalid)?;
     if root_binding(index.root())? != binding {
         return Err(CacheError::Invalid);
     }
@@ -472,14 +526,22 @@ fn try_save(index: &FolderIndex, binding: SnapshotBinding, cancel: &AtomicBool) 
 /// Existing scanner entry point, with explicit opt-in modes only.
 pub fn scan(root: &Path, mode: CacheMode, cancel: &AtomicBool) -> Result<ScanOutcome, ScanError> {
     if mode == CacheMode::Transient {
-        return FolderIndex::scan(root, cancel).map(|index| ScanOutcome { index, cache: CacheStatus::Disabled, binding: None });
+        return FolderIndex::scan(root, cancel).map(|index| ScanOutcome {
+            index,
+            cache: CacheStatus::Disabled,
+            binding: None,
+        });
     }
     if !normal_token() {
         return Err(ScanError::UnreadableRoot);
     }
     if mode == CacheMode::LoadOrBuild {
         if let Ok(Some((index, binding))) = try_restore(root, cancel) {
-            return Ok(ScanOutcome { index, cache: CacheStatus::Restored, binding: Some(binding) });
+            return Ok(ScanOutcome {
+                index,
+                cache: CacheStatus::Restored,
+                binding: Some(binding),
+            });
         }
     }
     if check_cancel(cancel).is_err() {
@@ -495,7 +557,11 @@ pub fn scan(root: &Path, mode: CacheMode, cancel: &AtomicBool) -> Result<ScanOut
     if check_cancel(cancel).is_err() {
         return Err(ScanError::Cancelled);
     }
-    Ok(ScanOutcome { index, cache, binding: None })
+    Ok(ScanOutcome {
+        index,
+        cache,
+        binding: None,
+    })
 }
 
 /// A restored catalogue must still refer to the same native directory when searched.
@@ -509,7 +575,9 @@ pub fn search(
         if cancel.load(Ordering::Relaxed) {
             return Err(SearchError::Cancelled);
         }
-        if index.is_cached() && binding.is_none_or(|expected| root_binding(index.root()).ok() != Some(expected)) {
+        if index.is_cached()
+            && binding.is_none_or(|expected| root_binding(index.root()).ok() != Some(expected))
+        {
             return Err(SearchError::Unavailable);
         }
         Ok(())

@@ -14,7 +14,11 @@ struct Fixture(PathBuf);
 
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("tds-cache-fixture-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let path = std::env::temp_dir().join(format!(
+            "tds-cache-fixture-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -52,7 +56,9 @@ fn user_dpapi_roundtrip_and_invalid_ciphertext() {
 fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
     let fixture = Fixture::new();
     let storage = Fixture::new();
-    let store = Store { directory: storage.0.clone() };
+    let store = Store {
+        directory: storage.0.clone(),
+    };
     let cancel = AtomicBool::new(false);
     let first = fixture.0.join("Çözüm.txt");
     fs::write(&first, b"fixture").unwrap();
@@ -64,24 +70,45 @@ fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
     store.write(&encrypted, &cancel).unwrap();
     let raw = fs::read(storage.0.join(CACHE_FILE)).unwrap();
     assert_ne!(raw, plain);
-    let restored = FolderIndex::restore_snapshot(&fixture.0, binding, &unprotect(store.read(&cancel).unwrap().unwrap()).unwrap(), &cancel).unwrap();
+    let restored = FolderIndex::restore_snapshot(
+        &fixture.0,
+        binding,
+        &unprotect(store.read(&cancel).unwrap().unwrap()).unwrap(),
+        &cancel,
+    )
+    .unwrap();
     assert!(restored.is_cached());
     assert_eq!(restored.search("çözüm", &cancel), vec![first]);
     fs::write(fixture.0.join("new.txt"), b"fixture").unwrap();
     let updated = FolderIndex::scan(&fixture.0, &cancel).unwrap();
     let new_cipher = protect(updated.encode_snapshot(binding, &cancel).unwrap()).unwrap();
     cancel.store(true, Ordering::Relaxed);
-    assert_eq!(store.write(&new_cipher, &cancel), Err(CacheError::Cancelled));
+    assert_eq!(
+        store.write(&new_cipher, &cancel),
+        Err(CacheError::Cancelled)
+    );
     assert_eq!(fs::read(storage.0.join(CACHE_FILE)).unwrap(), raw);
     cancel.store(false, Ordering::Relaxed);
     store.write(&new_cipher, &cancel).unwrap();
     let new_plain = unprotect(store.read(&cancel).unwrap().unwrap()).unwrap();
     let restored = FolderIndex::restore_snapshot(&fixture.0, binding, &new_plain, &cancel).unwrap();
-    assert_eq!(restored.search("new", &cancel), vec![fixture.0.join("new.txt")]);
+    assert_eq!(
+        restored.search("new", &cancel),
+        vec![fixture.0.join("new.txt")]
+    );
     assert!(search(&restored, Some(binding), "new", &cancel).is_ok());
-    assert!(matches!(search(&restored, None, "new", &cancel), Err(SearchError::Unavailable)));
-    let incorrect = SnapshotBinding { volume_serial: binding.volume_serial, file_id: [0; 16] };
-    assert!(matches!(search(&restored, Some(incorrect), "new", &cancel), Err(SearchError::Unavailable)));
+    assert!(matches!(
+        search(&restored, None, "new", &cancel),
+        Err(SearchError::Unavailable)
+    ));
+    let incorrect = SnapshotBinding {
+        volume_serial: binding.volume_serial,
+        file_id: [0; 16],
+    };
+    assert!(matches!(
+        search(&restored, Some(incorrect), "new", &cancel),
+        Err(SearchError::Unavailable)
+    ));
     assert_eq!(fs::read_dir(&storage.0).unwrap().count(), 1);
     store.remove(&cancel).unwrap();
     store.remove(&cancel).unwrap();
@@ -91,12 +118,16 @@ fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
 #[test]
 fn refuses_nonregular_cache_target_and_does_not_delete_it() {
     let fixture = Fixture::new();
-    let store = Store { directory: fixture.0.clone() };
+    let store = Store {
+        directory: fixture.0.clone(),
+    };
     let target = fixture.0.join(CACHE_FILE);
     fs::create_dir(&target).unwrap();
     let cancel = AtomicBool::new(false);
     assert!(store.read(&cancel).is_err());
-    assert!(store.write(&protect(b"fixture".to_vec()).unwrap(), &cancel).is_err());
+    assert!(store
+        .write(&protect(b"fixture".to_vec()).unwrap(), &cancel)
+        .is_err());
     assert!(store.remove(&cancel).is_err());
     assert!(target.is_dir());
 }

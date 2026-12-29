@@ -262,9 +262,15 @@ impl View {
         let mode = CacheMode::from_selection(self.cache_mode.selected());
         set_text(
             self.status,
-            if mode == CacheMode::Transient { text::SCANNING } else { text::CACHE_WORKING },
+            if mode == CacheMode::Transient {
+                text::SCANNING
+            } else {
+                text::CACHE_WORKING
+            },
         );
-        self.launch(true, move |cancel| Reply::Scan(cache_store::scan(&root, mode, &cancel)));
+        self.launch(true, move |cancel| {
+            Reply::Scan(cache_store::scan(&root, mode, &cancel))
+        });
         self.controls();
     }
 
@@ -274,7 +280,9 @@ impl View {
         }
         self.pending = None;
         set_text(self.status, text::CACHE_REMOVING);
-        self.launch(true, move |cancel| Reply::CacheRemoved(cache_store::remove_saved(&cancel)));
+        self.launch(true, move |cancel| {
+            Reply::CacheRemoved(cache_store::remove_saved(&cancel))
+        });
     }
 
     fn stop(&mut self) {
