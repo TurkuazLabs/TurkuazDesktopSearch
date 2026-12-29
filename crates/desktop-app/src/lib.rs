@@ -10,8 +10,8 @@
 
 #![forbid(unsafe_code)]
 
-mod snapshot;
 mod results;
+mod snapshot;
 pub mod theme;
 pub use results::{ScopedSearchResults, SearchError};
 pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};

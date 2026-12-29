@@ -94,10 +94,16 @@ fn verified_scope(root: &Path) -> Result<std::path::PathBuf, SnapshotError> {
 }
 
 fn reserve(bytes: &mut Vec<u8>, extra: usize) -> Result<(), SnapshotError> {
-    if bytes.len().checked_add(extra).is_none_or(|n| n > MAX_SNAPSHOT_BYTES) {
+    if bytes
+        .len()
+        .checked_add(extra)
+        .is_none_or(|n| n > MAX_SNAPSHOT_BYTES)
+    {
         return Err(SnapshotError::Limit);
     }
-    bytes.try_reserve(extra).map_err(|_| SnapshotError::Allocation)
+    bytes
+        .try_reserve(extra)
+        .map_err(|_| SnapshotError::Allocation)
 }
 
 fn put_units(bytes: &mut Vec<u8>, units: &[u16]) -> Result<(), SnapshotError> {
@@ -110,7 +116,11 @@ fn put_units(bytes: &mut Vec<u8>, units: &[u16]) -> Result<(), SnapshotError> {
     Ok(())
 }
 
-fn add_absolute_units(total: &mut usize, root_len: usize, path_len: usize) -> Result<(), SnapshotError> {
+fn add_absolute_units(
+    total: &mut usize,
+    root_len: usize,
+    path_len: usize,
+) -> Result<(), SnapshotError> {
     *total = total
         .checked_add(root_len + 1 + path_len)
         .filter(|n| *n <= MAX_ABSOLUTE_UNITS)
@@ -158,7 +168,10 @@ struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn take(&mut self, len: usize) -> Result<&'a [u8], SnapshotError> {
-        let (head, rest) = self.remaining.split_at_checked(len).ok_or(SnapshotError::InvalidFormat)?;
+        let (head, rest) = self
+            .remaining
+            .split_at_checked(len)
+            .ok_or(SnapshotError::InvalidFormat)?;
         self.remaining = rest;
         Ok(head)
     }
@@ -178,8 +191,13 @@ impl<'a> Reader<'a> {
         }
         let raw = self.take(len * 2)?;
         let mut units = Vec::new();
-        units.try_reserve_exact(len).map_err(|_| SnapshotError::Allocation)?;
-        units.extend(raw.chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])));
+        units
+            .try_reserve_exact(len)
+            .map_err(|_| SnapshotError::Allocation)?;
+        units.extend(
+            raw.chunks_exact(2)
+                .map(|pair| u16::from_le_bytes([pair[0], pair[1]])),
+        );
         Ok(units)
     }
 }
@@ -263,7 +281,10 @@ impl FolderIndex {
         if bytes.len() > MAX_SNAPSHOT_BYTES {
             return Err(SnapshotError::Limit);
         }
-        let split = bytes.len().checked_sub(CHECKSUM_BYTES).ok_or(SnapshotError::InvalidFormat)?;
+        let split = bytes
+            .len()
+            .checked_sub(CHECKSUM_BYTES)
+            .ok_or(SnapshotError::InvalidFormat)?;
         let (body, stored_crc) = bytes.split_at(split);
         if checksum(body, cancel)? != u32::from_le_bytes(stored_crc.try_into().unwrap()) {
             return Err(SnapshotError::Checksum);
@@ -297,7 +318,8 @@ impl FolderIndex {
             check_cancel(cancel)?;
             let relative = reader.units(MAX_RELATIVE_UNITS)?;
             add_absolute_units(&mut absolute_units, root_units.len(), relative.len())?;
-            let path = results::display_path(root, &relative).ok_or(SnapshotError::InvalidFormat)?;
+            let path =
+                results::display_path(root, &relative).ok_or(SnapshotError::InvalidFormat)?;
             if !index.insert(path) {
                 return Err(SnapshotError::InvalidFormat);
             }
@@ -312,7 +334,10 @@ impl FolderIndex {
         Ok(Self {
             root: root.to_path_buf(),
             canonical_root,
-            stats: ScanStats { indexed: index.len(), skipped: 0 },
+            stats: ScanStats {
+                indexed: index.len(),
+                skipped: 0,
+            },
             cached: true,
             index,
         })

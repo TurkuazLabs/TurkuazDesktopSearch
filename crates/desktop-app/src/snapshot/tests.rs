@@ -51,7 +51,9 @@ fn resign(mut body: Vec<u8>) -> Vec<u8> {
 }
 
 fn first_row(bytes: &[u8]) -> usize {
-    let mut reader = Reader { remaining: &bytes[40..] };
+    let mut reader = Reader {
+        remaining: &bytes[40..],
+    };
     reader.units(MAX_SCOPE_UNITS).unwrap();
     reader.units(MAX_SCOPE_UNITS).unwrap();
     bytes.len() - reader.remaining.len()
@@ -72,13 +74,9 @@ fn synthetic_file_roundtrip_preserves_unicode_and_rechecks_deleted_paths() {
     // Only synthetic data is written; production storage must encrypt the payload.
     let cache_file = storage.0.join("synthetic-fixture.bin");
     fs::write(&cache_file, bytes).unwrap();
-    let restored = FolderIndex::restore_snapshot(
-        &fixture.0,
-        BINDING,
-        &fs::read(cache_file).unwrap(),
-        &cancel,
-    )
-    .unwrap();
+    let restored =
+        FolderIndex::restore_snapshot(&fixture.0, BINDING, &fs::read(cache_file).unwrap(), &cancel)
+            .unwrap();
     assert!(restored.is_cached());
     assert_eq!(restored.stats().indexed, original.stats().indexed);
     assert_eq!(restored.search("çözüm", &cancel), vec![file.clone()]);
@@ -102,7 +100,10 @@ fn rejects_wrong_scope_or_binding_and_missing_root() {
     let root = fixture.0.join("root");
     fs::create_dir(&root).unwrap();
     let bytes = single_file(&root, &cancel);
-    let wrong = SnapshotBinding { file_id: [43; 16], ..BINDING };
+    let wrong = SnapshotBinding {
+        file_id: [43; 16],
+        ..BINDING
+    };
     for (scope, binding) in [(other.0.as_path(), BINDING), (root.as_path(), wrong)] {
         assert_eq!(
             FolderIndex::restore_snapshot(scope, binding, &bytes, &cancel).err(),
@@ -112,7 +113,10 @@ fn rejects_wrong_scope_or_binding_and_missing_root() {
     assert_eq!(
         FolderIndex::restore_snapshot(
             &root,
-            SnapshotBinding { volume_serial: 0, ..BINDING },
+            SnapshotBinding {
+                volume_serial: 0,
+                ..BINDING
+            },
             &bytes,
             &cancel,
         )
@@ -139,7 +143,9 @@ fn corruption_and_truncation_never_publish() {
         Some(SnapshotError::Checksum)
     );
     for end in [0, 3, 8, bytes.len() - 1] {
-        assert!(FolderIndex::restore_snapshot(&fixture.0, BINDING, &bytes[..end], &cancel).is_err());
+        assert!(
+            FolderIndex::restore_snapshot(&fixture.0, BINDING, &bytes[..end], &cancel).is_err()
+        );
     }
 }
 
@@ -149,7 +155,8 @@ fn structurally_invalid_payload_is_rejected_even_with_valid_checksum() {
     let cancel = AtomicBool::new(false);
     let bytes = single_file(&fixture.0, &cancel);
     let body = &bytes[..bytes.len() - CHECKSUM_BYTES];
-    let restore = |body| FolderIndex::restore_snapshot(&fixture.0, BINDING, &resign(body), &cancel).err();
+    let restore =
+        |body| FolderIndex::restore_snapshot(&fixture.0, BINDING, &resign(body), &cancel).err();
 
     let mut invalid = body.to_vec();
     invalid[0] ^= 1;
@@ -157,14 +164,18 @@ fn structurally_invalid_payload_is_rejected_even_with_valid_checksum() {
 
     let mut next_version = body.to_vec();
     next_version[8..10].copy_from_slice(&2u16.to_le_bytes());
-    assert_eq!(restore(next_version), Some(SnapshotError::UnsupportedVersion));
+    assert_eq!(
+        restore(next_version),
+        Some(SnapshotError::UnsupportedVersion)
+    );
 
     let mut flags = body.to_vec();
     flags[10..12].copy_from_slice(&1u16.to_le_bytes());
     assert_eq!(restore(flags), Some(SnapshotError::UnsupportedVersion));
 
     let mut over_count = body.to_vec();
-    over_count[COUNT_OFFSET..COUNT_OFFSET + 4].copy_from_slice(&((ENTRY_LIMIT + 1) as u32).to_le_bytes());
+    over_count[COUNT_OFFSET..COUNT_OFFSET + 4]
+        .copy_from_slice(&((ENTRY_LIMIT + 1) as u32).to_le_bytes());
     assert_eq!(restore(over_count), Some(SnapshotError::Limit));
 
     let mut trailing = body.to_vec();
@@ -200,9 +211,15 @@ fn cancellation_and_resource_limits_fail_closed() {
         FolderIndex::restore_snapshot(&fixture.0, BINDING, &bytes, &cancel).err(),
         Some(SnapshotError::Cancelled)
     );
-    assert_eq!(reserve(&mut Vec::new(), MAX_SNAPSHOT_BYTES + 1), Err(SnapshotError::Limit));
+    assert_eq!(
+        reserve(&mut Vec::new(), MAX_SNAPSHOT_BYTES + 1),
+        Err(SnapshotError::Limit)
+    );
     let mut total = MAX_ABSOLUTE_UNITS - 1;
-    assert_eq!(add_absolute_units(&mut total, 2, 2), Err(SnapshotError::Limit));
+    assert_eq!(
+        add_absolute_units(&mut total, 2, 2),
+        Err(SnapshotError::Limit)
+    );
     assert_eq!(total, MAX_ABSOLUTE_UNITS - 1);
 }
 
@@ -249,7 +266,12 @@ fn benchmark_folder_snapshot() {
     let mut index = FolderIndex::scan(&fixture.0, &cancel).unwrap();
     // No real file enumeration: only generated path candidates below a synthetic root.
     for i in 0..COUNT {
-        index.index.insert(fixture.0.join(format!("group-{:04}", i / 100)).join(format!("file-{i:07}.txt")));
+        index.index.insert(
+            fixture
+                .0
+                .join(format!("group-{:04}", i / 100))
+                .join(format!("file-{i:07}.txt")),
+        );
     }
     index.stats.indexed = COUNT;
     let start = Instant::now();
