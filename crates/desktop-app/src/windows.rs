@@ -24,7 +24,8 @@ use std::sync::{
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::theme::Preferences;
 use turkuaz_desktop_search::{
-    ChangeError, DirtyBatch, FolderIndex, ScanError, ScopedSearchResults, SearchError, QUERY_LIMIT, RESULT_LIMIT,
+    ChangeError, DirtyBatch, FolderIndex, ScanError, ScopedSearchResults, SearchError, QUERY_LIMIT,
+    RESULT_LIMIT,
 };
 
 const ROOT_EDIT: usize = 101;
@@ -220,7 +221,10 @@ impl View {
     }
 
     fn controls(&self) {
-        let scanning = self.task.as_ref().is_some_and(|task| task.kind != TaskKind::Search);
+        let scanning = self
+            .task
+            .as_ref()
+            .is_some_and(|task| task.kind != TaskKind::Search);
         // SAFETY: Same-thread control handles are valid until window destruction.
         unsafe {
             EnableWindow(self.root, i32::from(!scanning));
@@ -309,7 +313,11 @@ impl View {
     }
 
     fn stop(&mut self) {
-        if self.task.as_ref().is_some_and(|task| task.kind == TaskKind::Reconcile) {
+        if self
+            .task
+            .as_ref()
+            .is_some_and(|task| task.kind == TaskKind::Reconcile)
+        {
             self.invalidate_live();
             return;
         }
@@ -378,7 +386,12 @@ impl View {
             text::LIVE_UNAVAILABLE
         };
         if index.is_cached() {
-            return format!("{}: {}  |  {}", text::CACHE_RESTORED, index.stats().indexed, live);
+            return format!(
+                "{}: {}  |  {}",
+                text::CACHE_RESTORED,
+                index.stats().indexed,
+                live
+            );
         }
         if self.live_updated {
             return format!("{}: {}  |  {}", text::INDEXED, index.stats().indexed, live);
@@ -412,7 +425,11 @@ impl View {
                     return;
                 }
                 self.cache_status = outcome.cache;
-                self.cache_binding = scan.watcher.as_ref().map(Watcher::binding).or(outcome.binding);
+                self.cache_binding = scan
+                    .watcher
+                    .as_ref()
+                    .map(Watcher::binding)
+                    .or(outcome.binding);
                 self.watcher = scan.watcher;
                 self.index = Some(Arc::new(index));
                 if !self.collect_changes() {
@@ -457,10 +474,12 @@ impl View {
             }
             Reply::Search(query, outcome) => {
                 let root = PathBuf::from(get_text(self.root));
-                if !self.dirty.is_empty() || self.live_gap || self
-                    .index
-                    .as_ref()
-                    .is_none_or(|index| index.root() != root.as_path())
+                if !self.dirty.is_empty()
+                    || self.live_gap
+                    || self
+                        .index
+                        .as_ref()
+                        .is_none_or(|index| index.root() != root.as_path())
                     || get_text(self.query) != query
                 {
                     self.clear();
@@ -560,7 +579,7 @@ impl View {
                 Err(TryRecvError::Empty) => return,
                 result => {
                     self.task = None;
-                    if self.live_gap {
+                    if self.live_gap && kind != TaskKind::RemoveCache {
                         set_text(self.status, text::LIVE_GAP);
                     } else if cancelled {
                         if kind == TaskKind::Reconcile {
@@ -861,7 +880,9 @@ mod tests {
                 let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
                 view.accept_reply(Reply::Search("Çözüm".into(), batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
-                view.dirty.insert("Çözüm.txt".encode_utf16().collect()).unwrap();
+                view.dirty
+                    .insert("Çözüm.txt".encode_utf16().collect())
+                    .unwrap();
                 let batch = view.index.as_ref().unwrap().search_batch("Çözüm", &cancel);
                 view.accept_reply(Reply::Search("Çözüm".into(), batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);

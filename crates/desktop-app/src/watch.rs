@@ -13,9 +13,16 @@ use std::fs::{File, OpenOptions};
 use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
-use std::sync::{atomic::{AtomicBool, Ordering}, mpsc::{self, Receiver, SyncSender, TryRecvError}, Arc};
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc::{self, Receiver, SyncSender, TryRecvError},
+    Arc,
+};
 use std::time::{Duration, Instant};
-use turkuaz_desktop_search::{decode_notifications, ChangeError, DirtyBatch, FolderIndex, ScanError, SnapshotBinding, NOTIFY_BYTES};
+use turkuaz_desktop_search::{
+    decode_notifications, ChangeError, DirtyBatch, FolderIndex, ScanError, SnapshotBinding,
+    NOTIFY_BYTES,
+};
 
 const LIST_DIRECTORY: u32 = 1;
 const READ_ATTRIBUTES: u32 = 0x80;
@@ -43,11 +50,21 @@ struct Overlapped {
 #[link(name = "kernel32")]
 extern "system" {
     fn ReadDirectoryChangesW(
-        handle: *mut c_void, buffer: *mut c_void, len: u32, subtree: i32,
-        filter: u32, returned: *mut u32, overlapped: *mut Overlapped,
+        handle: *mut c_void,
+        buffer: *mut c_void,
+        len: u32,
+        subtree: i32,
+        filter: u32,
+        returned: *mut u32,
+        overlapped: *mut Overlapped,
         completion: *mut c_void,
     ) -> i32;
-    fn GetOverlappedResult(handle: *mut c_void, overlapped: *mut Overlapped, returned: *mut u32, wait: i32) -> i32;
+    fn GetOverlappedResult(
+        handle: *mut c_void,
+        overlapped: *mut Overlapped,
+        returned: *mut u32,
+        wait: i32,
+    ) -> i32;
     fn CancelIoEx(handle: *mut c_void, overlapped: *mut Overlapped) -> i32;
 }
 
@@ -66,18 +83,25 @@ impl Operation {
             .access_mode(LIST_DIRECTORY | READ_ATTRIBUTES)
             .share_mode(SHARE_ALL)
             .custom_flags(BACKUP_SEMANTICS | OPEN_REPARSE_POINT | OVERLAPPED_FLAG)
-            .open(root).map_err(|_| ChangeError::RefreshRequired)?;
+            .open(root)
+            .map_err(|_| ChangeError::RefreshRequired)?;
         if cache_store::binding_for_handle(&directory).ok() != Some(expected)
             || cache_store::root_binding(root).ok() != Some(expected)
         {
             return Err(ChangeError::RefreshRequired);
         }
-        Ok((Self {
-            directory,
-            buffer: (0..NOTIFY_BYTES / 4).map(|_| UnsafeCell::new(0)).collect::<Vec<_>>().into_boxed_slice(),
-            overlapped: Box::new(UnsafeCell::new(Overlapped::default())),
-            pending: false,
-        }, expected))
+        Ok((
+            Self {
+                directory,
+                buffer: (0..NOTIFY_BYTES / 4)
+                    .map(|_| UnsafeCell::new(0))
+                    .collect::<Vec<_>>()
+                    .into_boxed_slice(),
+                overlapped: Box::new(UnsafeCell::new(Overlapped::default())),
+                pending: false,
+            },
+            expected,
+        ))
     }
 
     fn arm(&mut self) -> Result<(), ChangeError> {
@@ -88,9 +112,16 @@ impl Operation {
         // SAFETY: One overlapped I/O on this handle; both allocations remain
         // alive and unmoved until completion is observed. No callback.
         let result = unsafe {
-            ReadDirectoryChangesW(self.directory.as_raw_handle(), self.buffer.as_ptr().cast::<u32>().cast_mut().cast(),
-                NOTIFY_BYTES as u32, 1, NAME_DIR_ATTRIBUTES_SECURITY,
-                null_mut(), self.overlapped.get(), null_mut())
+            ReadDirectoryChangesW(
+                self.directory.as_raw_handle(),
+                self.buffer.as_ptr().cast::<u32>().cast_mut().cast(),
+                NOTIFY_BYTES as u32,
+                1,
+                NAME_DIR_ATTRIBUTES_SECURITY,
+                null_mut(),
+                self.overlapped.get(),
+                null_mut(),
+            )
         };
         if result == 0 && std::io::Error::last_os_error().raw_os_error() != Some(IO_PENDING) {
             return Err(ChangeError::RefreshRequired);
@@ -104,7 +135,12 @@ impl Operation {
         // SAFETY: The current operation owns a live directory/OVERLAPPED; the
         // nonblocking call reports completion before we access the buffer.
         let result = unsafe {
-            GetOverlappedResult(self.directory.as_raw_handle(), self.overlapped.get(), &mut returned, 0)
+            GetOverlappedResult(
+                self.directory.as_raw_handle(),
+                self.overlapped.get(),
+                &mut returned,
+                0,
+            )
         };
         if result == 0 {
             if std::io::Error::last_os_error().raw_os_error() == Some(IO_INCOMPLETE) {
@@ -119,7 +155,9 @@ impl Operation {
         }
         // SAFETY: The completed OS write initialized returned bytes at most;
         // the aligned buffer is owned by self and no request is pending.
-        let bytes = unsafe { std::slice::from_raw_parts(self.buffer.as_ptr().cast::<u8>(), returned as usize) };
+        let bytes = unsafe {
+            std::slice::from_raw_parts(self.buffer.as_ptr().cast::<u8>(), returned as usize)
+        };
         decode_notifications(bytes).map(Some)
     }
 }
@@ -133,7 +171,12 @@ impl Drop for Operation {
             unsafe {
                 CancelIoEx(self.directory.as_raw_handle(), self.overlapped.get());
                 let mut returned = 0;
-                GetOverlappedResult(self.directory.as_raw_handle(), self.overlapped.get(), &mut returned, 1);
+                GetOverlappedResult(
+                    self.directory.as_raw_handle(),
+                    self.overlapped.get(),
+                    &mut returned,
+                    1,
+                );
             }
         }
     }
@@ -156,7 +199,12 @@ impl Drop for Watcher {
 // @purpose Arm a native selected-directory monitor before the initial scan.
 // @reason Changes during enumeration must not silently disappear; queue loss is fatal.
 // @contract Only the existing user-selected scope, bounded channel and no UI-thread blocking I/O.
-fn monitor(root: PathBuf, cancel: &AtomicBool, ready: SyncSender<SnapshotBinding>, sender: SyncSender<DirtyBatch>) -> Result<(), ChangeError> {
+fn monitor(
+    root: PathBuf,
+    cancel: &AtomicBool,
+    ready: SyncSender<SnapshotBinding>,
+    sender: SyncSender<DirtyBatch>,
+) -> Result<(), ChangeError> {
     let (mut io, binding) = Operation::open(&root)?;
     io.arm()?;
     if ready.send(binding).is_err() {
@@ -193,11 +241,14 @@ impl Watcher {
         let (ready_tx, ready_rx) = mpsc::sync_channel(1);
         let (sender, receiver) = mpsc::sync_channel(QUEUE_CAPACITY);
         let root = root.to_path_buf();
-        std::thread::Builder::new().name("tds-folder-watch".into()).spawn(move || {
-            if monitor(root, &stop, ready_tx, sender).is_err() {
-                failure.store(true, Ordering::Release);
-            }
-        }).map_err(|_| ChangeError::RefreshRequired)?;
+        std::thread::Builder::new()
+            .name("tds-folder-watch".into())
+            .spawn(move || {
+                if monitor(root, &stop, ready_tx, sender).is_err() {
+                    failure.store(true, Ordering::Release);
+                }
+            })
+            .map_err(|_| ChangeError::RefreshRequired)?;
         let deadline = Instant::now() + START_TIMEOUT;
         loop {
             if task_cancel.load(Ordering::Relaxed) || Instant::now() >= deadline {
@@ -205,7 +256,14 @@ impl Watcher {
                 return Err(ChangeError::RefreshRequired);
             }
             match ready_rx.recv_timeout(POLL) {
-                Ok(binding) => return Ok(Self { cancel, lost, receiver, binding }),
+                Ok(binding) => {
+                    return Ok(Self {
+                        cancel,
+                        lost,
+                        receiver,
+                        binding,
+                    })
+                }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => {
                     cancel.store(true, Ordering::Release);
@@ -248,14 +306,21 @@ pub fn scan(root: &Path, mode: CacheMode, cancel: &AtomicBool) -> Result<Watched
     let outcome = cache_store::scan(root, mode, cancel)?;
     if watcher.as_ref().is_some_and(|watch| {
         cache_store::root_binding(root).ok() != Some(watch.binding())
-            || outcome.binding.is_some_and(|binding| binding != watch.binding())
+            || outcome
+                .binding
+                .is_some_and(|binding| binding != watch.binding())
     }) {
         return Err(ScanError::UnreadableRoot);
     }
     Ok(WatchedScan { outcome, watcher })
 }
 
-pub fn reconcile(index: &FolderIndex, binding: SnapshotBinding, batch: &DirtyBatch, cancel: &AtomicBool) -> Result<FolderIndex, ChangeError> {
+pub fn reconcile(
+    index: &FolderIndex,
+    binding: SnapshotBinding,
+    batch: &DirtyBatch,
+    cancel: &AtomicBool,
+) -> Result<FolderIndex, ChangeError> {
     let verify = || {
         if cancel.load(Ordering::Relaxed) {
             return Err(ChangeError::Cancelled);

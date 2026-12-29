@@ -14,7 +14,11 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 struct Fixture(PathBuf);
 impl Fixture {
     fn new() -> Self {
-        let path = std::env::temp_dir().join(format!("tds-change-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        let path = std::env::temp_dir().join(format!(
+            "tds-change-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        ));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -55,7 +59,9 @@ fn notification_parser_accepts_rename_and_deduplicates() {
     page.extend(record(3, "new\\Çözüm.txt", false));
     let batch = decode_notifications(&page).unwrap();
     assert_eq!(batch.paths.len(), 2);
-    assert!(batch.paths.contains(&"old\\Çözüm.txt".encode_utf16().collect::<Vec<_>>()));
+    assert!(batch
+        .paths
+        .contains(&"old\\Çözüm.txt".encode_utf16().collect::<Vec<_>>()));
 }
 
 #[test]
@@ -81,10 +87,15 @@ fn malformed_or_lost_notification_requires_refresh() {
 fn bounded_queue_merge() {
     let mut batch = DirtyBatch::default();
     for i in 0..MAX_CHANGES {
-        batch.insert(format!("file-{i}").encode_utf16().collect()).unwrap();
+        batch
+            .insert(format!("file-{i}").encode_utf16().collect())
+            .unwrap();
     }
     assert!(batch.merge(dirty(&["file-0"])).is_ok());
-    assert_eq!(batch.merge(dirty(&["one-extra"])), Err(ChangeError::RefreshRequired));
+    assert_eq!(
+        batch.merge(dirty(&["one-extra"])),
+        Err(ChangeError::RefreshRequired)
+    );
 }
 
 #[test]
@@ -103,14 +114,33 @@ fn reconcile_create_delete_rename_and_move_without_walking_unaffected_tree() {
     fs::write(root.join("created.txt"), b"fixture").unwrap();
     // A change whose notice is not in this batch must not cause a full subtree walk.
     fs::write(root.join("untouched").join("not-notified.txt"), b"fixture").unwrap();
-    let updated = original.reconcile(&dirty(&["old", "moved", "delete.txt", "created.txt"]), &cancel).unwrap();
-    assert_eq!(updated.search("before", &cancel), vec![root.join("moved").join("before.txt")]);
-    assert_eq!(updated.search("created", &cancel), vec![root.join("created.txt")]);
+    let updated = original
+        .reconcile(
+            &dirty(&["old", "moved", "delete.txt", "created.txt"]),
+            &cancel,
+        )
+        .unwrap();
+    assert_eq!(
+        updated.search("before", &cancel),
+        vec![root.join("moved").join("before.txt")]
+    );
+    assert_eq!(
+        updated.search("created", &cancel),
+        vec![root.join("created.txt")]
+    );
     assert!(updated.search("delete", &cancel).is_empty());
     assert!(updated.search("not-notified", &cancel).is_empty());
-    assert_eq!(updated.search("existing", &cancel), vec![root.join("untouched").join("existing.txt")]);
-    let updated = updated.reconcile(&dirty(&["untouched\\not-notified.txt"]), &cancel).unwrap();
-    assert_eq!(updated.search("not-notified", &cancel), vec![root.join("untouched").join("not-notified.txt")]);
+    assert_eq!(
+        updated.search("existing", &cancel),
+        vec![root.join("untouched").join("existing.txt")]
+    );
+    let updated = updated
+        .reconcile(&dirty(&["untouched\\not-notified.txt"]), &cancel)
+        .unwrap();
+    assert_eq!(
+        updated.search("not-notified", &cancel),
+        vec![root.join("untouched").join("not-notified.txt")]
+    );
 }
 
 #[test]
@@ -118,15 +148,28 @@ fn removed_parent_and_new_subtree_are_reconciled() {
     let fixture = Fixture::new();
     let root = &fixture.0;
     fs::create_dir_all(root.join("parent").join("child")).unwrap();
-    fs::write(root.join("parent").join("child").join("gone.txt"), b"fixture").unwrap();
+    fs::write(
+        root.join("parent").join("child").join("gone.txt"),
+        b"fixture",
+    )
+    .unwrap();
     let cancel = AtomicBool::new(false);
     let index = FolderIndex::scan(root, &cancel).unwrap();
     fs::remove_dir_all(root.join("parent")).unwrap();
     fs::create_dir_all(root.join("new").join("child")).unwrap();
-    fs::write(root.join("new").join("child").join("present.txt"), b"fixture").unwrap();
-    let update = index.reconcile(&dirty(&["parent\\child\\gone.txt", "new"]), &cancel).unwrap();
+    fs::write(
+        root.join("new").join("child").join("present.txt"),
+        b"fixture",
+    )
+    .unwrap();
+    let update = index
+        .reconcile(&dirty(&["parent\\child\\gone.txt", "new"]), &cancel)
+        .unwrap();
     assert!(update.search("gone", &cancel).is_empty());
-    assert_eq!(update.search("present", &cancel), vec![root.join("new").join("child").join("present.txt")]);
+    assert_eq!(
+        update.search("present", &cancel),
+        vec![root.join("new").join("child").join("present.txt")]
+    );
     assert_eq!(update.stats().indexed, 3);
 }
 
@@ -138,10 +181,16 @@ fn cancelled_or_invalid_root_does_not_publish_partial_index() {
     fs::write(root.join("kept.txt"), b"fixture").unwrap();
     let cancel = AtomicBool::new(false);
     let index = FolderIndex::scan(&root, &cancel).unwrap();
-    assert!(matches!(index.reconcile(&dirty(&["kept.txt"]), &AtomicBool::new(true)), Err(ChangeError::Cancelled)));
+    assert!(matches!(
+        index.reconcile(&dirty(&["kept.txt"]), &AtomicBool::new(true)),
+        Err(ChangeError::Cancelled)
+    ));
     assert_eq!(index.search("kept", &cancel), vec![root.join("kept.txt")]);
     fs::remove_dir_all(&root).unwrap();
-    assert!(matches!(index.reconcile(&dirty(&["kept.txt"]), &cancel), Err(ChangeError::RefreshRequired)));
+    assert!(matches!(
+        index.reconcile(&dirty(&["kept.txt"]), &cancel),
+        Err(ChangeError::RefreshRequired)
+    ));
 }
 
 #[cfg(unix)]
@@ -155,4 +204,19 @@ fn reparse_change_does_not_index_external_tree() {
     std::os::unix::fs::symlink(&outside.0, fixture.0.join("linked")).unwrap();
     let updated = index.reconcile(&dirty(&["linked"]), &cancel).unwrap();
     assert!(updated.search("external", &cancel).is_empty());
+}
+
+#[test]
+fn work_budget_discards_incomplete_update() {
+    let fixture = Fixture::new();
+    let root = &fixture.0;
+    let cancel = AtomicBool::new(false);
+    let index = FolderIndex::scan(root, &cancel).unwrap();
+    fs::write(root.join("one.txt"), b"fixture").unwrap();
+    fs::write(root.join("two.txt"), b"fixture").unwrap();
+    assert!(matches!(
+        index.reconcile_with_limit(&dirty(&["one.txt", "two.txt"]), &cancel, 1),
+        Err(ChangeError::RefreshRequired)
+    ));
+    assert_eq!(index.stats().indexed, 0);
 }

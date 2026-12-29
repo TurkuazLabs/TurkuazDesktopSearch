@@ -32,7 +32,10 @@ fn windows_watcher_delivers_creation_and_rename_to_existing_catalogue() {
                 break;
             }
         }
-        assert!(Instant::now() < deadline, "synthetic notification not delivered");
+        assert!(
+            Instant::now() < deadline,
+            "synthetic notification not delivered"
+        );
         std::thread::sleep(POLL);
     }
     fs::remove_file(root.join("renamed.txt")).unwrap();

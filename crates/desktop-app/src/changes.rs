@@ -6,7 +6,9 @@
 // Aciklama: P0.06c; tam disk taramasi veya yetki karari degildir.
 // Bagimli Oldugu Katman: Folder Catalogue | Search Core
 
-use super::{cancelled, is_reparse, no_reparse, results, FolderIndex, ScanStats, DEPTH_LIMIT, ENTRY_LIMIT};
+use super::{
+    cancelled, is_reparse, no_reparse, results, FolderIndex, ScanStats, DEPTH_LIMIT, ENTRY_LIMIT,
+};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -74,15 +76,24 @@ pub fn decode_notifications(bytes: &[u8]) -> ChangeResult<DirtyBatch> {
         if remaining.len() < 12 {
             return Err(ChangeError::RefreshRequired);
         }
-        let word = |position: usize| u32::from_le_bytes(remaining[position..position + 4].try_into().unwrap()) as usize;
+        let word = |position: usize| {
+            u32::from_le_bytes(remaining[position..position + 4].try_into().unwrap()) as usize
+        };
         let next = word(0);
         let action = word(4);
         let name_len = word(8);
-        if !(1..=5).contains(&action) || name_len == 0 || name_len % 2 != 0 || name_len > remaining.len() - 12 {
+        if !(1..=5).contains(&action)
+            || name_len == 0
+            || name_len % 2 != 0
+            || name_len > remaining.len() - 12
+        {
             return Err(ChangeError::RefreshRequired);
         }
         let end = 12 + name_len;
-        let name = remaining[12..end].chunks_exact(2).map(|pair| u16::from_le_bytes([pair[0], pair[1]])).collect();
+        let name = remaining[12..end]
+            .chunks_exact(2)
+            .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+            .collect();
         batch.insert(name)?;
         if next == 0 {
             // The final record may have up to three bytes of alignment padding.
@@ -115,12 +126,16 @@ fn canonical(index: &FolderIndex, path: &Path) -> ChangeResult<PathBuf> {
         return Err(ChangeError::RefreshRequired);
     }
     let resolved = fs::canonicalize(path).map_err(io_error)?;
-    let relative = resolved.strip_prefix(&index.canonical_root).map_err(|_| ChangeError::RefreshRequired)?;
+    let relative = resolved
+        .strip_prefix(&index.canonical_root)
+        .map_err(|_| ChangeError::RefreshRequired)?;
     Ok(index.root.join(relative))
 }
 
 fn root_ok(index: &FolderIndex) -> ChangeResult<()> {
-    if !no_reparse(&index.root) || fs::canonicalize(&index.root).ok().as_ref() != Some(&index.canonical_root) {
+    if !no_reparse(&index.root)
+        || fs::canonicalize(&index.root).ok().as_ref() != Some(&index.canonical_root)
+    {
         return Err(ChangeError::RefreshRequired);
     }
     Ok(())
@@ -130,7 +145,11 @@ fn root_ok(index: &FolderIndex) -> ChangeResult<()> {
 // and the currently existing target to resolve short/long name aliases.
 // A missing old name is dealt with by comparing actual directory entries,
 // not by trusting a notification's spelling or attempting a rename operation.
-fn locate(index: &FolderIndex, path: &Path, cancel: &AtomicBool) -> ChangeResult<(PathBuf, Option<PathBuf>)> {
+fn locate(
+    index: &FolderIndex,
+    path: &Path,
+    cancel: &AtomicBool,
+) -> ChangeResult<(PathBuf, Option<PathBuf>)> {
     let mut parent = path.parent().ok_or(ChangeError::RefreshRequired)?;
     loop {
         check(cancel)?;
@@ -149,7 +168,12 @@ fn locate(index: &FolderIndex, path: &Path, cancel: &AtomicBool) -> ChangeResult
         parent = parent.parent().ok_or(ChangeError::RefreshRequired)?;
     }
     let actual_parent = canonical(index, parent)?;
-    let name = path.strip_prefix(parent).map_err(|_| ChangeError::RefreshRequired)?.components().next().ok_or(ChangeError::RefreshRequired)?;
+    let name = path
+        .strip_prefix(parent)
+        .map_err(|_| ChangeError::RefreshRequired)?
+        .components()
+        .next()
+        .ok_or(ChangeError::RefreshRequired)?;
     let target = parent.join(name.as_os_str());
     let actual_target = match fs::symlink_metadata(&target) {
         Ok(metadata) if !is_reparse(&metadata) => Some(canonical(index, &target)?),
@@ -157,7 +181,10 @@ fn locate(index: &FolderIndex, path: &Path, cancel: &AtomicBool) -> ChangeResult
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(io_error(error)),
     };
-    if actual_target.as_ref().is_some_and(|target| target.parent() != Some(actual_parent.as_path())) {
+    if actual_target
+        .as_ref()
+        .is_some_and(|target| target.parent() != Some(actual_parent.as_path()))
+    {
         return Err(ChangeError::RefreshRequired);
     }
     Ok((actual_parent, actual_target))
@@ -167,6 +194,7 @@ struct Work<'a> {
     index: &'a FolderIndex,
     cancel: &'a AtomicBool,
     visited: usize,
+    limit: usize,
     additions: BTreeSet<PathBuf>,
     replaced: BTreeSet<PathBuf>,
 }
@@ -182,7 +210,7 @@ impl Work<'_> {
         let mut children = BTreeMap::new();
         for entry in fs::read_dir(parent).map_err(io_error)? {
             check(self.cancel)?;
-            if self.visited == MAX_VISITED {
+            if self.visited == self.limit {
                 return Err(ChangeError::RefreshRequired);
             }
             self.visited += 1;
@@ -198,7 +226,11 @@ impl Work<'_> {
             if !no_reparse(&path) || !super::within(&path, &self.index.canonical_root) {
                 return Err(ChangeError::RefreshRequired);
             }
-            let depth = path.strip_prefix(&self.index.root).map_err(|_| ChangeError::RefreshRequired)?.components().count();
+            let depth = path
+                .strip_prefix(&self.index.root)
+                .map_err(|_| ChangeError::RefreshRequired)?
+                .components()
+                .count();
             if depth > DEPTH_LIMIT || (metadata.is_dir() && depth == DEPTH_LIMIT) {
                 continue;
             }
@@ -230,11 +262,21 @@ impl FolderIndex {
     // @reason Existing unaffected directory trees should not be walked again.
     // @contract An incomplete batch never replaces the original index; no snapshot freshness guarantee.
     pub fn reconcile(&self, batch: &DirtyBatch, cancel: &AtomicBool) -> ChangeResult<Self> {
+        self.reconcile_with_limit(batch, cancel, MAX_VISITED)
+    }
+
+    fn reconcile_with_limit(
+        &self,
+        batch: &DirtyBatch,
+        cancel: &AtomicBool,
+        limit: usize,
+    ) -> ChangeResult<Self> {
         check(cancel)?;
         root_ok(self)?;
         let mut parents: BTreeMap<PathBuf, BTreeSet<PathBuf>> = BTreeMap::new();
         for relative in &batch.paths {
-            let path = results::display_path(&self.root, relative).ok_or(ChangeError::RefreshRequired)?;
+            let path =
+                results::display_path(&self.root, relative).ok_or(ChangeError::RefreshRequired)?;
             let (parent, target) = locate(self, &path, cancel)?;
             let targets = parents.entry(parent).or_default();
             if let Some(target) = target {
@@ -242,7 +284,14 @@ impl FolderIndex {
             }
         }
         let old: BTreeSet<&Path> = self.index.paths().collect();
-        let mut work = Work { index: self, cancel, visited: 0, additions: BTreeSet::new(), replaced: BTreeSet::new() };
+        let mut work = Work {
+            index: self,
+            cancel,
+            visited: 0,
+            limit,
+            additions: BTreeSet::new(),
+            replaced: BTreeSet::new(),
+        };
         let mut observed = BTreeMap::new();
         for (parent, targets) in parents {
             let listing = work.children(&parent)?;
@@ -264,14 +313,21 @@ impl FolderIndex {
         let mut included = BTreeSet::new();
         for path in self.index.paths() {
             check(cancel)?;
-            let affected = path.ancestors().take_while(|part| *part != self.root).any(|part| {
-                if work.replaced.contains(part) {
-                    return true;
-                }
-                part.parent().and_then(|parent| observed.get(parent)).is_some_and(|listing| {
-                    listing.get(part).is_none_or(|is_dir| !*is_dir && part != path)
-                })
-            });
+            let affected = path
+                .ancestors()
+                .take_while(|part| *part != self.root)
+                .any(|part| {
+                    if work.replaced.contains(part) {
+                        return true;
+                    }
+                    part.parent()
+                        .and_then(|parent| observed.get(parent))
+                        .is_some_and(|listing| {
+                            listing
+                                .get(part)
+                                .is_none_or(|is_dir| !*is_dir && part != path)
+                        })
+                });
             if !affected && included.insert(path) {
                 index.insert(path.to_path_buf());
             }
@@ -290,7 +346,10 @@ impl FolderIndex {
         Ok(Self {
             root: self.root.clone(),
             canonical_root: self.canonical_root.clone(),
-            stats: ScanStats { indexed: index.len(), skipped: 0 },
+            stats: ScanStats {
+                indexed: index.len(),
+                skipped: 0,
+            },
             index,
             // An on-disk snapshot may have missed changes before monitoring began.
             cached: self.cached,
