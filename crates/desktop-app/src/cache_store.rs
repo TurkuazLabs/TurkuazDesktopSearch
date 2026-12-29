@@ -17,7 +17,8 @@ use std::path::{Component, Path, PathBuf};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use turkuaz_desktop_search::{
-    FolderIndex, ScanError, ScopedSearchResults, SearchError, SearchRequest, SnapshotBinding, MAX_SNAPSHOT_BYTES,
+    FolderIndex, ScanError, ScopedSearchResults, SearchError, SearchRequest, SnapshotBinding,
+    MAX_SNAPSHOT_BYTES,
 };
 
 const CACHE_FILE: &str = "folder-v1.dpapi";

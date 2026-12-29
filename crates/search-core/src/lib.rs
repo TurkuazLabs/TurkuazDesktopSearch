@@ -13,10 +13,10 @@
 mod compact;
 mod query;
 mod relative;
-pub use query::{CaseMode, NameQuery, QueryError, MAX_QUERY_UNITS};
 pub use compact::{
     EntryRef, IndexError, IndexLimit, IndexLimits, MatchVisit, VolumeIndex, VolumeIndexBuilder,
 };
+pub use query::{CaseMode, NameQuery, QueryError, MAX_QUERY_UNITS};
 
 pub use relative::{
     valid_relative_path, valid_windows_component, RelativePathError, RelativePaths,

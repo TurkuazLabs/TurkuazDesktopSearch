@@ -11,16 +11,28 @@ use crate::{MatchVisit, SearchIndex};
 use std::path::PathBuf;
 
 fn matches(text: &str, case: CaseMode, name: &str) -> bool {
-    NameQuery::parse(text, case).unwrap().matches(Path::new(name), &name.to_lowercase())
+    NameQuery::parse(text, case)
+        .unwrap()
+        .matches(Path::new(name), &name.to_lowercase())
 }
 
 #[test]
 fn and_terms_and_quoted_phrase_match_only_filename() {
     assert!(matches("fatura 2026", CaseMode::Unicode, "2026_fatura.pdf"));
     assert!(!matches("fatura 2026", CaseMode::Unicode, "fatura.pdf"));
-    assert!(matches("\"ocak raporu\" ext:pdf", CaseMode::Unicode, "2026 Ocak Raporu.PDF"));
-    assert!(!matches("\"ocak raporu\"", CaseMode::Unicode, "ocak-aylik-raporu.pdf"));
-    assert!(!NameQuery::parse("ancestor", CaseMode::Unicode).unwrap().matches(Path::new("ancestor/photo.jpg"), "photo.jpg"));
+    assert!(matches(
+        "\"ocak raporu\" ext:pdf",
+        CaseMode::Unicode,
+        "2026 Ocak Raporu.PDF"
+    ));
+    assert!(!matches(
+        "\"ocak raporu\"",
+        CaseMode::Unicode,
+        "ocak-aylik-raporu.pdf"
+    ));
+    assert!(!NameQuery::parse("ancestor", CaseMode::Unicode)
+        .unwrap()
+        .matches(Path::new("ancestor/photo.jpg"), "photo.jpg"));
 }
 
 #[test]
@@ -53,14 +65,39 @@ fn turkish_case_equivalence_is_not_accent_stripping() {
 
 #[test]
 fn query_limits_and_malformed_input() {
-    for invalid in ["ext:", "ext:pdf,", "ext:pdf ext:xlsx", "ext:../pdf", "ext:a.b", "abc\"def", "\"\"", "\"not closed", "\"abc\"def", "unknown:pdf"] {
-        assert!(NameQuery::parse(invalid, CaseMode::Unicode).is_err(), "{invalid}");
+    for invalid in [
+        "ext:",
+        "ext:pdf,",
+        "ext:pdf ext:xlsx",
+        "ext:../pdf",
+        "ext:a.b",
+        "abc\"def",
+        "\"\"",
+        "\"not closed",
+        "\"abc\"def",
+        "unknown:pdf",
+    ] {
+        assert!(
+            NameQuery::parse(invalid, CaseMode::Unicode).is_err(),
+            "{invalid}"
+        );
     }
-    assert!(NameQuery::parse("   ", CaseMode::Unicode).unwrap().is_empty());
-    assert!(matches!(NameQuery::parse(&"x".repeat(MAX_QUERY_UNITS + 1), CaseMode::Unicode), Err(QueryError::TooLong)));
-    assert!(matches!(NameQuery::parse(&"x ".repeat(MAX_TERMS + 1), CaseMode::Unicode), Err(QueryError::TooManyTerms)));
-    let extension_list = format!("ext:{}", vec!["pdf"; MAX_EXTENSIONS + 1].join(","));
-    assert!(matches!(NameQuery::parse(&extension_list, CaseMode::Unicode), Err(QueryError::TooManyTerms)));
+    assert!(NameQuery::parse("   ", CaseMode::Unicode)
+        .unwrap()
+        .is_empty());
+    assert!(matches!(
+        NameQuery::parse(&"x".repeat(MAX_QUERY_UNITS + 1), CaseMode::Unicode),
+        Err(QueryError::TooLong)
+    ));
+    assert!(matches!(
+        NameQuery::parse(&"x ".repeat(MAX_TERMS + 1), CaseMode::Unicode),
+        Err(QueryError::TooManyTerms)
+    ));
+    let extension_list = format!("ext:{}", ["pdf"; MAX_EXTENSIONS + 1].join(","));
+    assert!(matches!(
+        NameQuery::parse(&extension_list, CaseMode::Unicode),
+        Err(QueryError::TooManyTerms)
+    ));
 }
 
 #[test]
@@ -73,20 +110,34 @@ fn compiled_visitor_keeps_order_and_cancellation() {
     index.insert(second.clone());
     let query = NameQuery::parse("2026 ext:pdf", CaseMode::Unicode).unwrap();
     let mut results = Vec::new();
-    assert_eq!(index.visit_query(&query, || false, |path| {
-        results.push(path.to_path_buf());
-        true
-    }), MatchVisit::Complete);
+    assert_eq!(
+        index.visit_query(
+            &query,
+            || false,
+            |path| {
+                results.push(path.to_path_buf());
+                true
+            }
+        ),
+        MatchVisit::Complete
+    );
     assert_eq!(results, vec![first, second]);
     for _ in 0..1024 {
         index.insert(PathBuf::from("sample.txt"));
     }
     let missing = NameQuery::parse("absent*?", CaseMode::Unicode).unwrap();
     let mut calls = 0;
-    assert_eq!(index.visit_query(&missing, || {
-        calls += 1;
-        calls >= 3
-    }, |_| panic!("unexpected match")), MatchVisit::Cancelled);
+    assert_eq!(
+        index.visit_query(
+            &missing,
+            || {
+                calls += 1;
+                calls >= 3
+            },
+            |_| panic!("unexpected match")
+        ),
+        MatchVisit::Cancelled
+    );
 }
 
 // Compare the iterative matcher against a simple dynamic-programming oracle
@@ -97,7 +148,10 @@ fn wildcard_agrees_with_small_exhaustive_oracle() {
         let mut all = vec![String::new()];
         let mut level = vec![String::new()];
         for _ in 0..max {
-            level = level.iter().flat_map(|prefix| alphabet.iter().map(move |ch| format!("{prefix}{ch}"))).collect();
+            level = level
+                .iter()
+                .flat_map(|prefix| alphabet.iter().map(move |ch| format!("{prefix}{ch}")))
+                .collect();
             all.extend(level.iter().cloned());
         }
         all
@@ -124,7 +178,11 @@ fn wildcard_agrees_with_small_exhaustive_oracle() {
     let names = sequences(&['a', 'ç'], 4);
     for pattern in patterns {
         for name in &names {
-            assert_eq!(glob(&pattern, name), oracle(&pattern, name), "{pattern:?} {name:?}");
+            assert_eq!(
+                glob(&pattern, name),
+                oracle(&pattern, name),
+                "{pattern:?} {name:?}"
+            );
         }
     }
 }
@@ -145,7 +203,12 @@ fn benchmark_advanced_query() {
     }
     for (label, query, case, expected) in [
         ("substring", "rapor", CaseMode::Unicode, ROWS / 2),
-        ("terms_ext", "rapor 2026 ext:pdf", CaseMode::Unicode, ROWS / 2),
+        (
+            "terms_ext",
+            "rapor 2026 ext:pdf",
+            CaseMode::Unicode,
+            ROWS / 2,
+        ),
         ("suffix_glob", "*.pdf", CaseMode::Unicode, ROWS / 2),
         ("turkish", "ışık", CaseMode::Turkish, ROWS / 2),
         ("absent", "absent ext:pdf", CaseMode::Unicode, 0),
@@ -155,10 +218,17 @@ fn benchmark_advanced_query() {
         for _ in 0..7 {
             let start = Instant::now();
             let mut count = 0;
-            assert_eq!(index.visit_query(&compiled, || false, |_| {
-                count += 1;
-                true
-            }), MatchVisit::Complete);
+            assert_eq!(
+                index.visit_query(
+                    &compiled,
+                    || false,
+                    |_| {
+                        count += 1;
+                        true
+                    }
+                ),
+                MatchVisit::Complete
+            );
             samples.push(start.elapsed().as_secs_f64() * 1000.0);
             assert_eq!(count, expected);
         }

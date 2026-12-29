@@ -96,8 +96,16 @@ fn encrypted_disk_roundtrip_replacement_cancellation_and_removal() {
         restored.search("new", &cancel),
         vec![fixture.0.join("new.txt")]
     );
-    let request = SearchRequest::new("new", turkuaz_desktop_search::EntryFilter::Any, turkuaz_desktop_search::CaseMode::Unicode);
-    assert!(search(&restored, Some(binding), &request, &cancel).is_ok());
+    let request = SearchRequest::new(
+        "new ext:txt",
+        turkuaz_desktop_search::EntryFilter::Files,
+        turkuaz_desktop_search::CaseMode::Unicode,
+    );
+    let batch = search(&restored, Some(binding), &request, &cancel).unwrap();
+    assert_eq!(
+        batch.display_for_request(&fixture.0, &request),
+        Some(vec![fixture.0.join("new.txt")])
+    );
     assert!(matches!(
         search(&restored, None, &request, &cancel),
         Err(SearchError::Unavailable)

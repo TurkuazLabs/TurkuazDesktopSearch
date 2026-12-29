@@ -26,11 +26,15 @@ impl CaseMode {
     fn fold(self, value: &str) -> String {
         match self {
             Self::Unicode => value.to_lowercase(),
-            Self::Turkish => value.chars().map(|ch| match ch {
-                'I' => 'ı',
-                'İ' => 'i',
-                other => other,
-            }).collect::<String>().to_lowercase(),
+            Self::Turkish => value
+                .chars()
+                .map(|ch| match ch {
+                    'I' => 'ı',
+                    'İ' => 'i',
+                    other => other,
+                })
+                .collect::<String>()
+                .to_lowercase(),
             Self::Sensitive => value.to_owned(),
         }
     }
@@ -68,7 +72,11 @@ impl NameQuery {
         } else {
             vec![Term::Contains(case.fold(text))]
         };
-        Ok(Self { case, terms, extensions: Vec::new() })
+        Ok(Self {
+            case,
+            terms,
+            extensions: Vec::new(),
+        })
     }
 
     // @dev-id TDS-QUERY-001
@@ -79,14 +87,20 @@ impl NameQuery {
         if text.encode_utf16().count() > MAX_QUERY_UNITS {
             return Err(QueryError::TooLong);
         }
-        let mut query = Self { case, terms: Vec::new(), extensions: Vec::new() };
+        let mut query = Self {
+            case,
+            terms: Vec::new(),
+            extensions: Vec::new(),
+        };
         let mut chars = text.chars().peekable();
         let mut token_count = 0;
         loop {
             while chars.peek().is_some_and(|ch| ch.is_whitespace()) {
                 chars.next();
             }
-            let Some(first) = chars.next() else { break; };
+            let Some(first) = chars.next() else {
+                break;
+            };
             if token_count == MAX_TERMS {
                 return Err(QueryError::TooManyTerms);
             }
@@ -113,7 +127,11 @@ impl NameQuery {
                     return Err(QueryError::Syntax);
                 }
             }
-            if !quoted && token.get(..4).is_some_and(|prefix| prefix.eq_ignore_ascii_case("ext:")) {
+            if !quoted
+                && token
+                    .get(..4)
+                    .is_some_and(|prefix| prefix.eq_ignore_ascii_case("ext:"))
+            {
                 if !query.extensions.is_empty() {
                     return Err(QueryError::Syntax);
                 }
@@ -121,7 +139,9 @@ impl NameQuery {
                     let extension = extension.strip_prefix('.').unwrap_or(extension);
                     if extension.is_empty()
                         || extension.encode_utf16().count() > MAX_EXTENSION_UNITS
-                        || !extension.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '+'))
+                        || !extension
+                            .chars()
+                            .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '-' | '+'))
                     {
                         return Err(QueryError::Syntax);
                     }
@@ -160,11 +180,15 @@ impl NameQuery {
         let name = match self.case {
             CaseMode::Unicode => Cow::Borrowed(folded_name),
             CaseMode::Sensitive => {
-                let Some(name) = path.file_name() else { return false; };
+                let Some(name) = path.file_name() else {
+                    return false;
+                };
                 name.to_string_lossy()
             }
             CaseMode::Turkish => {
-                let Some(original) = path.file_name() else { return false; };
+                let Some(original) = path.file_name() else {
+                    return false;
+                };
                 let original = original.to_string_lossy();
                 if original.contains('I') || original.contains('İ') {
                     Cow::Owned(self.case.fold(&original))
@@ -174,8 +198,13 @@ impl NameQuery {
             }
         };
         if !self.extensions.is_empty() {
-            let Some((stem, extension)) = name.rsplit_once('.') else { return false; };
-            if stem.is_empty() || extension.is_empty() || !self.extensions.iter().any(|item| item == extension) {
+            let Some((stem, extension)) = name.rsplit_once('.') else {
+                return false;
+            };
+            if stem.is_empty()
+                || extension.is_empty()
+                || !self.extensions.iter().any(|item| item == extension)
+            {
                 return false;
             }
         }
@@ -218,8 +247,12 @@ fn glob(pattern: &str, name: &str) -> bool {
                 n += current.len_utf8();
             }
             _ => {
-                let Some((after, matched)) = star else { return false; };
-                let Some(next) = name[matched..].chars().next() else { return false; };
+                let Some((after, matched)) = star else {
+                    return false;
+                };
+                let Some(next) = name[matched..].chars().next() else {
+                    return false;
+                };
                 n = matched + next.len_utf8();
                 p = after;
                 star = Some((after, n));

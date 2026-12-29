@@ -8,8 +8,8 @@
 
 use std::path::{Component, Path, PathBuf};
 use turkuaz_search_core::{
-    valid_relative_path, valid_windows_component, CaseMode, NameQuery, RelativePaths, MAX_QUERY_UNITS,
-    MAX_RELATIVE_UNITS, PATH_SEPARATOR,
+    valid_relative_path, valid_windows_component, CaseMode, NameQuery, RelativePaths,
+    MAX_QUERY_UNITS, MAX_RELATIVE_UNITS, PATH_SEPARATOR,
 };
 
 /// Name-free search failures.
@@ -29,7 +29,7 @@ pub enum EntryFilter {
 }
 
 /// Raw text plus the independent controls, captured before starting a worker.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Eq, PartialEq)]
 pub struct SearchRequest {
     text: String,
     kind: EntryFilter,
@@ -39,11 +39,21 @@ pub struct SearchRequest {
 
 impl SearchRequest {
     pub fn new(text: impl Into<String>, kind: EntryFilter, case: CaseMode) -> Self {
-        Self { text: text.into(), kind, case, literal: false }
+        Self {
+            text: text.into(),
+            kind,
+            case,
+            literal: false,
+        }
     }
 
     pub(crate) fn literal(text: &str) -> Self {
-        Self { text: text.to_owned(), kind: EntryFilter::Any, case: CaseMode::Unicode, literal: true }
+        Self {
+            text: text.to_owned(),
+            kind: EntryFilter::Any,
+            case: CaseMode::Unicode,
+            literal: true,
+        }
     }
 
     pub fn is_empty(&self) -> bool {
@@ -64,7 +74,8 @@ impl SearchRequest {
             NameQuery::parse("*", self.case)
         } else {
             NameQuery::parse(&self.text, self.case)
-        }.map_err(|_| SearchError::InvalidQuery)?;
+        }
+        .map_err(|_| SearchError::InvalidQuery)?;
         let kind = if name.requires_file() {
             if self.kind == EntryFilter::Folders {
                 return Err(SearchError::InvalidQuery);
@@ -88,8 +99,18 @@ pub struct ScopedSearchResults {
 }
 
 impl ScopedSearchResults {
-    pub(crate) fn new(root: PathBuf, request: SearchRequest, paths: RelativePaths, limited: bool) -> Self {
-        Self { root, request, paths, limited }
+    pub(crate) fn new(
+        root: PathBuf,
+        request: SearchRequest,
+        paths: RelativePaths,
+        limited: bool,
+    ) -> Self {
+        Self {
+            root,
+            request,
+            paths,
+            limited,
+        }
     }
 
     /// True if a result, work or relative-unit budget stopped this batch.
@@ -112,7 +133,11 @@ impl ScopedSearchResults {
         self.display_for_request(root, &SearchRequest::literal(query))
     }
 
-    pub fn display_for_request(&self, root: &Path, request: &SearchRequest) -> Option<Vec<PathBuf>> {
+    pub fn display_for_request(
+        &self,
+        root: &Path,
+        request: &SearchRequest,
+    ) -> Option<Vec<PathBuf>> {
         if root != self.root.as_path() || request != &self.request || !super::normal_root(root) {
             return None;
         }

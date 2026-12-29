@@ -68,5 +68,9 @@ pub const LIVE_GAP: &str = "TDS-12: Canlı indeks doğrulanamadı. Yeniden taray
 pub const KIND_LABEL: &str = "&Tür";
 pub const KIND_OPTIONS: [&str; 3] = ["Tümü", "Dosyalar", "Klasörler"];
 pub const CASE_LABEL: &str = "&Harfler";
-pub const CASE_OPTIONS: [&str; 3] = ["Unicode (varsayılan)", "Türkçe (I/ı, İ/i)", "Büyük/küçük harf duyarlı"];
+pub const CASE_OPTIONS: [&str; 3] = [
+    "Unicode (varsayılan)",
+    "Türkçe (I/ı, İ/i)",
+    "Büyük/küçük harf duyarlı",
+];
 pub const SEARCH_LIMIT: &str = "Arama sınırı; filtreyi daraltın.";

@@ -16,8 +16,8 @@ mod snapshot;
 pub mod theme;
 pub use changes::{decode_notifications, ChangeError, DirtyBatch, MAX_CHANGES, NOTIFY_BYTES};
 pub use results::{EntryFilter, ScopedSearchResults, SearchError, SearchRequest};
-pub use turkuaz_search_core::CaseMode;
 pub use snapshot::{SnapshotBinding, SnapshotError, MAX_SNAPSHOT_BYTES};
+pub use turkuaz_search_core::CaseMode;
 
 use std::fs::{self, File, Metadata};
 use std::path::{Component, Path, PathBuf};
@@ -474,22 +474,38 @@ mod tests {
         fs::write(root.join("Fatura 2025.xlsx"), b"fixture").unwrap();
         let cancel = AtomicBool::new(false);
         let index = FolderIndex::scan(root, &cancel).unwrap();
-        let request = SearchRequest::new("2026 fatura ext:pdf,xlsx", EntryFilter::Any, CaseMode::Unicode);
+        let request = SearchRequest::new(
+            "2026 fatura ext:pdf,xlsx",
+            EntryFilter::Any,
+            CaseMode::Unicode,
+        );
         let batch = index.search_request(&request, &cancel).unwrap();
-        assert_eq!(batch.display_for_request(root, &request), Some(vec![file.clone()]));
+        assert_eq!(
+            batch.display_for_request(root, &request),
+            Some(vec![file.clone()])
+        );
         assert!(!batch.is_limited());
         let ambiguous = SearchRequest::new("ext:pdf", EntryFilter::Folders, CaseMode::Unicode);
-        assert!(matches!(index.search_request(&ambiguous, &cancel), Err(SearchError::InvalidQuery)));
+        assert!(matches!(
+            index.search_request(&ambiguous, &cancel),
+            Err(SearchError::InvalidQuery)
+        ));
         // A saved candidate may change type after indexing. Do not infer type
         // from its extension or previous catalogue metadata.
         fs::remove_file(&file).unwrap();
         fs::create_dir(&file).unwrap();
         let batch = index.search_request(&request, &cancel).unwrap();
-        assert!(batch.display_for_request(root, &request).unwrap().is_empty());
+        assert!(batch
+            .display_for_request(root, &request)
+            .unwrap()
+            .is_empty());
         fs::remove_dir(&folder).unwrap();
         fs::write(&folder, b"fixture").unwrap();
         let batch = index.search_request(&request, &cancel).unwrap();
-        assert_eq!(batch.display_for_request(root, &request), Some(vec![folder]));
+        assert_eq!(
+            batch.display_for_request(root, &request),
+            Some(vec![folder])
+        );
     }
 
     #[test]
@@ -515,9 +531,16 @@ mod tests {
         assert!(batch.display_for(root, "istanbul").is_none());
         let only_folders = SearchRequest::new("", EntryFilter::Folders, CaseMode::Unicode);
         let batch = index.search_request(&only_folders, &cancel).unwrap();
-        assert_eq!(batch.display_for_request(root, &only_folders), Some(vec![dir]));
+        assert_eq!(
+            batch.display_for_request(root, &only_folders),
+            Some(vec![dir])
+        );
         let empty = SearchRequest::new(" ", EntryFilter::Any, CaseMode::Unicode);
-        assert!(index.search_request(&empty, &cancel).unwrap().relative_paths().is_empty());
+        assert!(index
+            .search_request(&empty, &cancel)
+            .unwrap()
+            .relative_paths()
+            .is_empty());
     }
 
     #[test]
@@ -530,7 +553,13 @@ mod tests {
         let mut index = FolderIndex::scan(root, &cancel).unwrap();
         assert!(index.search("rapor 2026", &cancel).is_empty());
         let request = SearchRequest::new("rapor 2026", EntryFilter::Any, CaseMode::Unicode);
-        assert_eq!(index.search_request(&request, &cancel).unwrap().display_for_request(root, &request), Some(vec![file.clone()]));
+        assert_eq!(
+            index
+                .search_request(&request, &cancel)
+                .unwrap()
+                .display_for_request(root, &request),
+            Some(vec![file.clone()])
+        );
         index.index = SearchIndex::new();
         for _ in 0..CANDIDATE_LIMIT {
             index.index.insert(root.join("missing-2026-rapor.txt"));
@@ -539,7 +568,9 @@ mod tests {
         let batch = index.search_request(&request, &cancel).unwrap();
         assert!(batch.is_limited());
         assert!(batch.relative_paths().is_empty());
-        assert!(matches!(index.search_request(&request, &AtomicBool::new(true)), Err(SearchError::Cancelled)));
+        assert!(matches!(
+            index.search_request(&request, &AtomicBool::new(true)),
+            Err(SearchError::Cancelled)
+        ));
     }
-
 }

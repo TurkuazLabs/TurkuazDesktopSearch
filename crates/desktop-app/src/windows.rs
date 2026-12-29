@@ -412,7 +412,9 @@ impl View {
             (STOP, 0) => self.stop(),
             (CACHE_DELETE, 0) => self.remove_cache(),
             (ROOT_EDIT, EN_CHANGE) => self.root_changed(),
-            (QUERY_EDIT, EN_CHANGE) | (KIND_FILTER, CBN_SELCHANGE) | (CASE_FILTER, CBN_SELCHANGE) => self.query_changed(),
+            (QUERY_EDIT, EN_CHANGE)
+            | (KIND_FILTER, CBN_SELCHANGE)
+            | (CASE_FILTER, CBN_SELCHANGE) => self.query_changed(),
             _ => {}
         }
     }
@@ -925,22 +927,38 @@ mod tests {
                 view.index = Some(Arc::new(index));
                 set_text(view.query, "different");
                 let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
-                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                let batch = view
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .search_request(&request, &cancel);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 set_text(view.query, "Çözüm");
                 let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
-                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                let batch = view
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .search_request(&request, &cancel);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 1);
                 let request = view.request();
-                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                let batch = view
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .search_request(&request, &cancel);
                 view.kind_filter.select(2);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 view.kind_filter.select(0);
                 let request = view.request();
-                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                let batch = view
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .search_request(&request, &cancel);
                 view.case_filter.select(2);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
@@ -949,13 +967,21 @@ mod tests {
                     .insert("Çözüm.txt".encode_utf16().collect())
                     .unwrap();
                 let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
-                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                let batch = view
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .search_request(&request, &cancel);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 view.dirty = DirtyBatch::default();
                 set_text(view.root, "C:\\different-synthetic-root");
                 let request = SearchRequest::new("Çözüm", EntryFilter::Any, CaseMode::Unicode);
-                let batch = view.index.as_ref().unwrap().search_request(&request, &cancel);
+                let batch = view
+                    .index
+                    .as_ref()
+                    .unwrap()
+                    .search_request(&request, &cancel);
                 view.accept_reply(Reply::Search(request, batch));
                 assert_eq!(SendMessageW(view.results, 0x018b, 0, 0), 0);
                 view.invalidate_live();
