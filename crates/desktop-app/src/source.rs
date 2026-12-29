@@ -99,7 +99,10 @@ fn plain_chain(root: &Path) -> bool {
 }
 
 fn identity(handle: &File) -> Result<Identity, ScanError> {
-    if !handle.metadata().is_ok_and(|metadata| plain_directory(&metadata)) {
+    if !handle
+        .metadata()
+        .is_ok_and(|metadata| plain_directory(&metadata))
+    {
         return Err(ScanError::UnreadableRoot);
     }
     if let Ok(binding) = cache_store::binding_for_handle(handle) {
@@ -154,7 +157,11 @@ impl SourceSession {
         } else {
             Some(root_identity(root)?)
         };
-        let session = Self { kind, identity, allow_network };
+        let session = Self {
+            kind,
+            identity,
+            allow_network,
+        };
         session.verify(root, cancel)?;
         Ok(session)
     }
@@ -172,7 +179,9 @@ impl SourceSession {
             return Err(ScanError::Cancelled);
         }
         if classify(root, self.allow_network)? != self.kind
-            || self.identity.is_some_and(|id| root_identity(root).ok() != Some(id))
+            || self
+                .identity
+                .is_some_and(|id| root_identity(root).ok() != Some(id))
         {
             return Err(ScanError::UnreadableRoot);
         }
@@ -192,10 +201,17 @@ mod tests {
         for code in [0, 1, 6, 99] {
             assert_eq!(drive_kind(code), Err(ScanError::InvalidRoot));
         }
-        for (code, expected) in [(2, SourceKind::Removable), (3, SourceKind::Fixed), (5, SourceKind::Optical)] {
+        for (code, expected) in [
+            (2, SourceKind::Removable),
+            (3, SourceKind::Fixed),
+            (5, SourceKind::Optical),
+        ] {
             assert_eq!(admit(drive_kind(code).unwrap(), false), Ok(expected));
         }
-        assert_eq!(admit(drive_kind(4).unwrap(), false), Err(ScanError::NetworkDisabled));
+        assert_eq!(
+            admit(drive_kind(4).unwrap(), false),
+            Err(ScanError::NetworkDisabled)
+        );
         assert_eq!(admit(drive_kind(4).unwrap(), true), Ok(SourceKind::Network));
         let path = Path::new(r"\\example.invalid\documents");
         assert_eq!(classify(path, false), Err(ScanError::NetworkDisabled));
@@ -217,7 +233,10 @@ mod tests {
         let moved = root.with_extension("old");
         fs::rename(&root, &moved).unwrap();
         fs::create_dir(&root).unwrap();
-        assert_eq!(session.verify(&root, &cancel), Err(ScanError::UnreadableRoot));
+        assert_eq!(
+            session.verify(&root, &cancel),
+            Err(ScanError::UnreadableRoot)
+        );
         cancel.store(true, Ordering::Relaxed);
         assert_eq!(session.verify(&root, &cancel), Err(ScanError::Cancelled));
         fs::remove_dir(&root).unwrap();

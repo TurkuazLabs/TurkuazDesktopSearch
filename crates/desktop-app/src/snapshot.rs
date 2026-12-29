@@ -6,7 +6,9 @@
 // Aciklama: P0.06a yalniz bellek ici kodlama; diske yazmadan once kullanici korumasi gerekir.
 // Bagimli Oldugu Katman: Scoped Folder Catalogue | Search Core
 
-use super::{cancelled, no_reparse, results, root_shape, FolderIndex, RootShape, ScanStats, ENTRY_LIMIT};
+use super::{
+    cancelled, no_reparse, results, root_shape, FolderIndex, RootShape, ScanStats, ENTRY_LIMIT,
+};
 use std::fs;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;

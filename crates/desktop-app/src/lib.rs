@@ -75,7 +75,9 @@ pub enum RootShape {
 
 pub fn root_shape(root: &Path) -> Option<RootShape> {
     if !root.is_absolute()
-        || root.components().any(|part| matches!(part, Component::ParentDir))
+        || root
+            .components()
+            .any(|part| matches!(part, Component::ParentDir))
     {
         return None;
     }
@@ -96,7 +98,9 @@ pub fn root_shape(root: &Path) -> Option<RootShape> {
             Prefix::UNC(server, share)
                 if valid(server)
                     && valid(share)
-                    && !["IPC$", "PIPE", "MAILSLOT"].iter().any(|name| share.eq_ignore_ascii_case(std::ffi::OsStr::new(name))) =>
+                    && !["IPC$", "PIPE", "MAILSLOT"]
+                        .iter()
+                        .any(|name| share.eq_ignore_ascii_case(std::ffi::OsStr::new(name))) =>
             {
                 RootShape::Network
             }
@@ -651,6 +655,9 @@ mod root_shape_tests {
         ] {
             assert_eq!(root_shape(Path::new(raw)), None, "{raw}");
         }
-        assert_eq!(root_shape(Path::new(r"E:\documents")), Some(RootShape::Disk));
+        assert_eq!(
+            root_shape(Path::new(r"E:\documents")),
+            Some(RootShape::Disk)
+        );
     }
 }

@@ -563,7 +563,9 @@ impl View {
                         (paths, batch.is_limited())
                     }
                     Err(error) => {
-                        if error == SearchError::Unavailable && (self.watcher.is_some() || self.source.is_some()) {
+                        if error == SearchError::Unavailable
+                            && (self.watcher.is_some() || self.source.is_some())
+                        {
                             self.invalidate_live();
                             return;
                         }

@@ -21,8 +21,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 use turkuaz_desktop_search::{
-    decode_notifications, ChangeError, DirtyBatch, FolderIndex, ScanError, SnapshotBinding,
-    ScopedSearchResults, SearchError, SearchRequest, NOTIFY_BYTES,
+    decode_notifications, ChangeError, DirtyBatch, FolderIndex, ScanError, ScopedSearchResults,
+    SearchError, SearchRequest, SnapshotBinding, NOTIFY_BYTES,
 };
 
 const LIST_DIRECTORY: u32 = 1;
@@ -338,7 +338,11 @@ pub fn scan(
         return Err(ScanError::UnreadableRoot);
     }
     source.verify(root, cancel)?;
-    Ok(WatchedScan { outcome, watcher, source })
+    Ok(WatchedScan {
+        outcome,
+        watcher,
+        source,
+    })
 }
 
 pub fn search(
