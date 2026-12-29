@@ -472,8 +472,7 @@ impl Store {
         check_cancel(cancel)?;
         self.target()?;
         let path = cleanup.path.as_ref().ok_or(CacheError::Invalid)?;
-        if !fs::symlink_metadata(path)
-            .is_ok_and(|metadata| metadata.is_file() && plain(&metadata))
+        if !fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_file() && plain(&metadata))
         {
             return Err(CacheError::Invalid);
         }

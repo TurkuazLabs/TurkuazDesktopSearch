@@ -168,7 +168,9 @@ fn exercise(class_name: &str, files: usize) {
     fs::rename(&root, old).unwrap();
     fs::create_dir(&root).unwrap();
     view.last_source_check = Instant::now() - SOURCE_POLL;
-    wait_until(&mut view, |view| view.task.is_none() && view.index.is_none());
+    wait_until(&mut view, |view| {
+        view.task.is_none() && view.index.is_none()
+    });
     assert!(view.live_gap);
     assert_eq!(rows(&view), 0);
     println!("TDS_RUNTIME_REPLACEMENT=PASS");
