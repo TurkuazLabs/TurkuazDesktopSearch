@@ -353,5 +353,4 @@ impl Appearance {
             self.info_text = message;
         }
     }
-
 }

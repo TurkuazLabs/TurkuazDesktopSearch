@@ -275,12 +275,7 @@ struct BrowseInfo {
 #[link(name = "shell32")]
 extern "system" {
     fn SHBrowseForFolderW(info: *mut BrowseInfo) -> *mut c_void;
-    fn SHGetPathFromIDListEx(
-        pidl: *const c_void,
-        path: *mut u16,
-        units: u32,
-        flags: u32,
-    ) -> i32;
+    fn SHGetPathFromIDListEx(pidl: *const c_void, path: *mut u16, units: u32, flags: u32) -> i32;
 }
 
 #[link(name = "ole32")]

@@ -537,7 +537,11 @@ impl View {
             }
         }
         self.pending = Some(Instant::now());
-        if !self.task.as_ref().is_some_and(|task| task.kind == TaskKind::GeneralScan) {
+        if !self
+            .task
+            .as_ref()
+            .is_some_and(|task| task.kind == TaskKind::GeneralScan)
+        {
             set_text(self.status, text::SEARCHING);
         }
     }
@@ -606,10 +610,19 @@ impl View {
                 self.query_changed();
             }
             (menu::HELP | menu::ABOUT, 0) => {
-                let label = if id == menu::HELP { text::HELP_USAGE } else { text::ABOUT };
+                let label = if id == menu::HELP {
+                    text::HELP_USAGE
+                } else {
+                    text::ABOUT
+                };
                 // SAFETY: Both strings are valid for the synchronous modal call.
                 unsafe {
-                    MessageBoxW(self.hwnd, wide(label).as_ptr(), wide(text::TITLE).as_ptr(), 0x40);
+                    MessageBoxW(
+                        self.hwnd,
+                        wide(label).as_ptr(),
+                        wide(text::TITLE).as_ptr(),
+                        0x40,
+                    );
                 }
             }
             (menu::EXIT, 0) => {
@@ -871,7 +884,11 @@ impl View {
         self.clear();
         set_text(
             self.status,
-            if self.general_mode() { text::GENERAL_UNAVAILABLE } else { text::LIVE_GAP },
+            if self.general_mode() {
+                text::GENERAL_UNAVAILABLE
+            } else {
+                text::LIVE_GAP
+            },
         );
         self.controls();
     }
@@ -1288,7 +1305,9 @@ mod tests {
                 use turkuaz_desktop_search::theme::Selection;
                 for selection in Selection::ALL {
                     view.command(menu::THEME_BASE + selection.index());
-                    assert!(view.menu.theme_checked(menu::THEME_BASE + selection.index()));
+                    assert!(view
+                        .menu
+                        .theme_checked(menu::THEME_BASE + selection.index()));
                     assert_eq!(get_text(view.query), "Çözüm");
                     assert_eq!(view.kind_filter.selected(), Some(1));
                     assert_eq!(view.case_filter.selected(), Some(1));

@@ -81,11 +81,11 @@ pub const CASE_OPTIONS: [&str; 3] = [
 ];
 pub const SEARCH_LIMIT: &str = "Arama sınırı; filtreyi daraltın.";
 
-
 pub const GENERAL_SCANNING: &str = "Genel indeks hazırlanıyor; incelenen aday";
 pub const GENERAL_MEMORY: &str = "Yerel diskler · bellek · yeni dosyalar için Yenile";
 pub const GENERAL_PARTIAL: &str = "Kapsam sınırlı: atlanan veya taranamayan konumlar var";
-pub const GENERAL_UNAVAILABLE: &str = "TDS-14: Yerel diskler doğrulanamadı. Yenile ile tekrar deneyin.";
+pub const GENERAL_UNAVAILABLE: &str =
+    "TDS-14: Yerel diskler doğrulanamadı. Yenile ile tekrar deneyin.";
 pub const MENU_FILE: &str = "&Dosya";
 pub const MENU_EDIT: &str = "Dü&zenle";
 pub const MENU_VIEW: &str = "&Görünüm";
@@ -104,7 +104,8 @@ pub const MENU_HELP_USAGE: &str = "&Kullanım";
 pub const MENU_ABOUT: &str = "&Hakkında";
 pub const HELP_USAGE: &str = "Dosya adını yazınca genel arama başlar. İlk aramada erişilebilir yerel sabit diskler dizinlenir; büyük veya erişilemeyen konumlar atlanabilir. Yeni dosyalar için Yenile kullanın. Klasör seç ile kapsamı daraltabilir, Araçlar menüsünden seçili klasör önbelleğini ve ağ iznini yönetebilirsiniz. Yönetici olarak çalıştırmayın.";
 pub const ABOUT: &str = concat!(
-    "Turkuaz Desktop Search ", env!("CARGO_PKG_VERSION"),
+    "Turkuaz Desktop Search ",
+    env!("CARGO_PKG_VERSION"),
     "\nMPL-2.0 · Windows x64 QA test adayı\nTurkuazLabs"
 );
 pub const PICK_FOLDER: &str = "Aramayı daraltmak için bir klasör seçin.";

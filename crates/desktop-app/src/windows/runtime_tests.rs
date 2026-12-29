@@ -187,7 +187,6 @@ fn benchmark_native_worker_pipeline() {
     exercise("TdsRuntimeBenchmarkFixture", 2048);
 }
 
-
 #[test]
 fn general_default_query_uses_multiple_roots_and_scope_menu() {
     let fixture = Fixture::new();
