@@ -161,10 +161,14 @@ impl GeneralIndex {
             if cancelled(cancel) {
                 return Err(SearchError::Cancelled);
             }
-            let batch = watch::search(&member.index, None, member.session, request, cancel)?;
+            let Some(scoped) = request.remaining_rows(paths.len()) else {
+                limited = true;
+                break;
+            };
+            let batch = watch::search(&member.index, None, member.session, &scoped, cancel)?;
             limited |= batch.is_limited();
             let rows = batch
-                .display_rows_for_request(member.index.root(), request)
+                .display_rows_for_request(member.index.root(), &scoped)
                 .ok_or(SearchError::Unavailable)?;
             for row in rows {
                 let len = row.path.as_os_str().encode_wide().count();

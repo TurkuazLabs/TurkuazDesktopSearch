@@ -61,3 +61,11 @@ TDS-SEC-013 (medium, maintainer): general drive enumeration could be followed by
 ## P0.16 - Sonuc yetkisi
 
 TDS-SEC-017 / TDS-SEC-018: Sonuc gosteriminde Windows dizinleri icin listeleme ve nitelik okuma izni ayni tutamacla denetlenir. Baglanti reddedilir. Kokten itibaren ilk erisim hatasinda durulur. Dosya okuma izni kontrolu korunur, icerik okunmaz. Gercek tarama yine dizinleri listeler. Bu islem atomik degildir. Ust dizinin es zamanli degistirilmesi, gercek kullanici ACL testleri ve Kaspersky olayi acik kalir.
+
+## P0.17 - QA kaydi
+
+2026-12-30: P0.16 (649ee0114d49, run 52681667311) icin Kaspersky
+indirmeyi engelledi. Bildirilen ad VHO:Trojan-Spy.Win32.Convagent.gen.
+Olay kaydi istemci dosya ozeti icermiyor. Tespit nedeni belirlenmedi.
+Ortak sonuc siniri gereksiz dosya erisimini azaltir. Bu degisiklik
+antivirus dogrulamasi degildir. Calistirma ve dagitim onayi yok.

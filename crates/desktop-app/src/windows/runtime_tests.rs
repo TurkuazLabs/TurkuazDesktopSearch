@@ -379,3 +379,27 @@ fn startup_cancel_and_unavailable_restore_workspace_without_results() {
     view.menu.assert_layout();
     println!("TDS_STARTUP_FAILURE=PASS");
 }
+
+#[test]
+fn general_query_shares_row_limit_across_roots() {
+    let fixture = Fixture::new();
+    let roots = ["first", "second", "third"].map(|name| fixture.0.join(name));
+    for root in &roots {
+        fs::create_dir(root).unwrap();
+        fs::write(root.join("report.txt"), b"fixture").unwrap();
+    }
+    let cancel = AtomicBool::new(false);
+    let progress = AtomicUsize::new(0);
+    let index = GeneralIndex::scan_roots(roots.to_vec(), false, &cancel, &progress).unwrap();
+    let full = SearchRequest::new("report", EntryFilter::Files, CaseMode::Unicode);
+    let capacity = turkuaz_desktop_search::RESULT_LIMIT;
+    let request = full.remaining_rows(capacity - 2).unwrap();
+    let batch = index.search(&request, &cancel).unwrap();
+    let (rows, limited) = batch.display_for(&request).unwrap();
+    assert!(limited);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].path, roots[0].join("report.txt"));
+    assert_eq!(rows[1].path, roots[1].join("report.txt"));
+    let all = index.search(&full, &cancel).unwrap();
+    assert_eq!(all.display_for(&full).unwrap().0.len(), 3);
+}

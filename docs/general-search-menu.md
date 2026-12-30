@@ -68,3 +68,10 @@ location and the existing query, and rebuilds when required.
   folder picker confirm/cancel, DPI and 3-theme rendering, physical general
   scan coverage/time/RSS and raw whole-volume NTFS acceptance remain
   independent manual gates. No installer/release/merge authorization.
+
+## P0.17 - Ortak sonuc siniri
+
+Her kok yalnizca kalan satir sayisi kadar yetkili sonuc uretebilir.
+Liste doldugunda sonraki koklerde aday aranmaz. Oturumun kaynak kimligi
+kontrolleri arama oncesi ve sonrasinda tum kokler icin korunur. Baslangic
+indekslemesi, sonuc sirasi ve 256 Ki UTF-16 yayin siniri degismedi.

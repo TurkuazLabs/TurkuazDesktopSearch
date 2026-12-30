@@ -35,6 +35,7 @@ pub struct SearchRequest {
     kind: EntryFilter,
     case: CaseMode,
     literal: bool,
+    pub(crate) row_limit: usize,
 }
 
 impl SearchRequest {
@@ -44,6 +45,7 @@ impl SearchRequest {
             kind,
             case,
             literal: false,
+            row_limit: super::RESULT_LIMIT,
         }
     }
 
@@ -53,7 +55,21 @@ impl SearchRequest {
             kind: EntryFilter::Any,
             case: CaseMode::Unicode,
             literal: true,
+            row_limit: super::RESULT_LIMIT,
         }
+    }
+
+    /// Bind a member query to the unused rows of the original request.
+    // @dev-id TDS-SEARCH-017
+    // @purpose Stop probing candidates when the shared result list is full.
+    // @contract Never widen the original limit or issue a zero-capacity query.
+    pub fn remaining_rows(&self, published: usize) -> Option<Self> {
+        if published >= self.row_limit {
+            return None;
+        }
+        let mut member = self.clone();
+        member.row_limit -= published;
+        Some(member)
     }
 
     pub fn is_empty(&self) -> bool {

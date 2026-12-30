@@ -493,7 +493,7 @@ impl FolderIndex {
                         }
                     }
                 }
-                examined < CANDIDATE_LIMIT && paths.paths().len() < RESULT_LIMIT
+                examined < CANDIDATE_LIMIT && paths.paths().len() < request.row_limit
             },
         );
         if cancelled(cancel) || outcome == MatchVisit::Cancelled {
@@ -890,6 +890,31 @@ mod tests {
             .unwrap()
             .relative_paths()
             .is_empty());
+    }
+
+    #[test]
+    fn remaining_rows_count_only_authorized_matches_and_bind_the_batch() {
+        let fixture = Fixture::new();
+        let root = &fixture.0;
+        let cancel = AtomicBool::new(false);
+        let mut index = FolderIndex::scan(root, &cancel).unwrap();
+        index.index.insert(root.join("sample-missing.txt"));
+        for name in ["sample-a.txt", "sample-b.txt"] {
+            let path = root.join(name);
+            fs::write(&path, b"fixture").unwrap();
+            index.index.insert(path);
+        }
+        let request = SearchRequest::literal("sample");
+        assert!(request.remaining_rows(RESULT_LIMIT).is_none());
+        assert!(request.remaining_rows(usize::MAX).is_none());
+        let one = request.remaining_rows(RESULT_LIMIT - 1).unwrap();
+        assert!(one.remaining_rows(1).is_none());
+        let batch = index.search_request(&one, &cancel).unwrap();
+        assert!(batch.is_limited());
+        assert_eq!(batch.relative_paths().len(), 1);
+        assert!(batch.display_for_request(root, &request).is_none());
+        assert!(batch.display_for_request(root, &one).is_some());
+        assert_eq!(index.search("sample", &cancel).len(), 2);
     }
 
     #[test]

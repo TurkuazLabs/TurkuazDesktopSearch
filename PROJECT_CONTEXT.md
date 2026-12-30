@@ -46,3 +46,5 @@ P0.14a: immediate startup cancellation UX without overlapping workers. The exist
 P0.15: Dizin girdileri ve Windows sonuc dosyasi erisim denetimi icin ortak access modulu eklendi. Baslangic kapsami degismedi. Sinirlar ve testler docs/security-runtime-acceptance.md icinde. Calistirma onayi yok.
 
 P0.16: Sonuc yetkisi kokten itibaren denetlenir. Windows dizin izinleri icin yeniden listeleme kaldirildi. Calistirma ve dagitim onayi yok.
+
+P0.17: Genel aramada kalan sonuc siniri kokler arasinda paylasilir. P0.16 indirme engeli acik. Calistirma onayi yok.
