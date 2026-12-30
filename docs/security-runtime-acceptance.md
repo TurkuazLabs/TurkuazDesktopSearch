@@ -57,3 +57,7 @@ TDS-SEC-013 (medium, maintainer): general drive enumeration could be followed by
 - TDS-SEC-015 (orta): Windows aygit adlari ve gecersiz bilesenler daha once sonuc asamasinda elenebiliyordu. Secili klasor, genel tarama ve canli degisiklik isleme artik girdiyi alt yol erisiminden once dogrular. Genel tarama atlanan girdilerde kapsam eksigini bildirir. Unix sentetik testinde gecersiz klasorun altina inilmez.
 - TDS-SEC-016 (orta): Son dosya kontrol ve acma arasinda baglantiya donusebilir. Windows okuma yetkisi kontrolu son baglantiyi izlemeden acilan nesnenin turunu denetler. Normal dosya ve ayni dosyaya baglanti ayri sinanir. Ust klasor degisimi ve daha sonraki Explorer islemleri icin atomiklik garantisi yoktur.
 - Bu bulgular Kaspersky tespitinin nedenini kanitlamaz. Cihazdaki dosyanin SHA-256 degeri bilinmiyor. Calistirma ve dagitim onayi yok.
+
+## P0.16 - Sonuc yetkisi
+
+TDS-SEC-017 / TDS-SEC-018: Sonuc gosteriminde Windows dizinleri icin listeleme ve nitelik okuma izni ayni tutamacla denetlenir. Baglanti reddedilir. Kokten itibaren ilk erisim hatasinda durulur. Dosya okuma izni kontrolu korunur, icerik okunmaz. Gercek tarama yine dizinleri listeler. Bu islem atomik degildir. Ust dizinin es zamanli degistirilmesi, gercek kullanici ACL testleri ve Kaspersky olayi acik kalir.

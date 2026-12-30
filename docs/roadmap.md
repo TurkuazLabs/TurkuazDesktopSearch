@@ -28,5 +28,6 @@ Bagimli Oldugu Katman: Documentation
 | P0.13 | Security audit and source admission | Candidate: fixed-only source classification before identity I/O; existing privilege, source identity, scope and dependency gates retained; exact Kaspersky result unresolved, no execution clearance |
 | P0.14 | Startup loading and automatic general index | Candidate: same bounded worker and single native window, hidden workspace/menu, indeterminate status, cancellation/failure recovery, no automatic network or persistent index; physical-device QA pending |
 | P0.15 | Girdi adi ve acilan dosya kontrolu | Aday, cihaz kabul testi ve Kaspersky sonucu bekliyor |
+| P0.16 | Sonuc erisimi kokten baslar, Windows dizin izni tutamacla dogrulanir | Aday, cihaz kabul testi bekliyor |
 
 Content search and optional local semantic search are later modules, not required dependencies of file-name search. No release is authorized by this document.

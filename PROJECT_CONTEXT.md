@@ -44,3 +44,5 @@ GOAL: security review and one startup loading screen before the existing search 
 P0.14a: immediate startup cancellation UX without overlapping workers. The existing task slot and cancelled reply gate remain authoritative; no OS thread termination or alternative engine. Actual cancellation latency of blocked physical storage is NOT_RUN. Kaspersky exact-file adjudication remains pending; no execution clearance.
 
 P0.15: Dizin girdileri ve Windows sonuc dosyasi erisim denetimi icin ortak access modulu eklendi. Baslangic kapsami degismedi. Sinirlar ve testler docs/security-runtime-acceptance.md icinde. Calistirma onayi yok.
+
+P0.16: Sonuc yetkisi kokten itibaren denetlenir. Windows dizin izinleri icin yeniden listeleme kaldirildi. Calistirma ve dagitim onayi yok.

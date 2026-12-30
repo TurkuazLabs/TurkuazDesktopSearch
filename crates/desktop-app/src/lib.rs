@@ -523,31 +523,13 @@ impl FolderIndex {
     }
 
     fn visible(&self, path: &Path, kind: EntryFilter) -> Option<EntryKind> {
-        if !path.starts_with(&self.root) || !no_reparse(path) || !within(path, &self.canonical_root)
+        if !no_reparse(&self.root)
+            || fs::canonicalize(&self.root).ok().as_ref() != Some(&self.canonical_root)
         {
             return None;
         }
-        let parent = path.parent()?;
-        // Require directory-list access from the selected root through the parent.
-        if parent
-            .ancestors()
-            .take_while(|p| p.starts_with(&self.root))
-            .any(|dir| fs::read_dir(dir).is_err())
-        {
-            return None;
-        }
-        let Ok(metadata) = fs::symlink_metadata(path) else {
-            return None;
-        };
-        if is_reparse(&metadata) {
-            return None;
-        }
-        if metadata.is_dir() {
-            (kind != EntryFilter::Files && fs::read_dir(path).is_ok()).then_some(EntryKind::Folder)
-        } else {
-            (kind != EntryFilter::Folders && metadata.is_file() && access::readable_file(path))
-                .then_some(EntryKind::File)
-        }
+        let entry = access::authorized_kind(&self.root, path, kind)?;
+        (no_reparse(path) && within(path, &self.canonical_root)).then_some(entry)
     }
 }
 
@@ -576,6 +558,36 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn directory_probe_checks_scope_and_current_type() {
+        let fixture = Fixture::new();
+        let outside = Fixture::new();
+        let folder = fixture.0.join("nested");
+        fs::create_dir(&folder).unwrap();
+        let probe = |path: &Path| access::authorized_kind(&fixture.0, path, EntryFilter::Folders);
+        assert_eq!(probe(&folder), Some(EntryKind::Folder));
+        assert_eq!(probe(&outside.0), None);
+        fs::remove_dir(&folder).unwrap();
+        fs::write(&folder, b"fixture").unwrap();
+        assert_eq!(probe(&folder), None);
+    }
+
+    #[cfg(any(windows, unix))]
+    #[test]
+    fn directory_probe_rejects_link_at_leaf_and_parent() {
+        let fixture = Fixture::new();
+        let target = Fixture::new();
+        let link = fixture.0.join("alias");
+        fs::write(target.0.join("entry.txt"), b"fixture").unwrap();
+        #[cfg(windows)]
+        std::os::windows::fs::symlink_dir(&target.0, &link).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&target.0, &link).unwrap();
+        let probe = |path: &Path| access::authorized_kind(&fixture.0, path, EntryFilter::Any);
+        assert_eq!(probe(&link), None);
+        assert_eq!(probe(&link.join("entry.txt")), None);
     }
 
     #[test]
