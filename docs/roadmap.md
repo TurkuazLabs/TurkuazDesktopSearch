@@ -30,5 +30,6 @@ Bagimli Oldugu Katman: Documentation
 | P0.15 | Girdi adi ve acilan dosya kontrolu | Aday, cihaz kabul testi ve Kaspersky sonucu bekliyor |
 | P0.16 | Sonuc erisimi kokten baslar, Windows dizin izni tutamacla dogrulanir | Aday, cihaz kabul testi bekliyor |
 | P0.17 | Genel aramada ortak sonuc siniri | Aday, yerel antivirus uyarisi acik |
+| P0.18 | Windows klasor bildirimi icin izleyiciye ozel olay | Aday, normal kullanici kabul testi bekliyor |
 
 Content search and optional local semantic search are later modules, not required dependencies of file-name search. No release is authorized by this document.

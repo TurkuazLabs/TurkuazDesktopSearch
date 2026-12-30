@@ -48,3 +48,5 @@ P0.15: Dizin girdileri ve Windows sonuc dosyasi erisim denetimi icin ortak acces
 P0.16: Sonuc yetkisi kokten itibaren denetlenir. Windows dizin izinleri icin yeniden listeleme kaldirildi. Calistirma ve dagitim onayi yok.
 
 P0.17: Genel aramada kalan sonuc siniri kokler arasinda paylasilir. P0.16 indirme engeli acik. Calistirma onayi yok.
+
+P0.18: Izleyici basina bir Windows olayi. Bekleyen islem tamamlanmadan kaynaklar birakilmaz. Kaspersky uyarisi acik, calistirma veya dagitim onayi yok.

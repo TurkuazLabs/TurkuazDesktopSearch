@@ -19,7 +19,7 @@ search and reconciliation. If opening the watcher fails, manual folder mode
 remains available and tracking is marked unavailable.
 
 The adapter uses one asynchronous operation, a DWORD-aligned 64 KiB buffer,
-a bounded eight-page channel and a 50 ms polling interval. A background
+a bounded eight-page channel and a private manual-reset event. A background
 thread owns the handle, buffer and OVERLAPPED until completion; shutdown
 signals cancellation and drains outstanding I/O on that worker, not the UI.
 The app does not monitor unselected drives, start a service, request elevation,
@@ -74,3 +74,13 @@ Microsoft references:
 [ReadDirectoryChangesW](https://learn.microsoft.com/windows/win32/api/winbase/nf-winbase-readdirectorychangesw),
 [FILE_NOTIFY_INFORMATION](https://learn.microsoft.com/windows/win32/api/winnt/ns-winnt-file_notify_information),
 [CancelIoEx](https://learn.microsoft.com/windows/win32/fileio/cancelioex-func).
+
+## P0.18 - Windows olay yonetimi
+
+Her izleyici kendi adsiz olayini kullanir. Islem tamamlanmadan ayni olay
+ve tampon tekrar kullanilmaz. Is parcacigi degisiklikte uyanir ve en gec
+50 ms bekleme suresinden sonra iptal istegini yeniden kontrol eder.
+Bu sure disk isleminin veya iptal tamamlanmasinin ust siniri degildir.
+Iptalden sonra bekleyen islem sonuclanana kadar kaynaklar korunur.
+Olay olusturulamazsa canli takip devre disi kalir. Genel arama kapsaminda
+degisiklik yoktur. Testler ayri klasorler, tekrar kurma ve iptali kapsar.

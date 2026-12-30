@@ -11,7 +11,8 @@ use crate::source::{SourceKind, SourceSession};
 use std::cell::UnsafeCell;
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
-use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
+use std::os::windows::fs::OpenOptionsExt;
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::ptr::null_mut;
 use std::sync::{
@@ -32,10 +33,12 @@ const BACKUP_SEMANTICS: u32 = 0x0200_0000;
 const OPEN_REPARSE_POINT: u32 = 0x0020_0000;
 const OVERLAPPED_FLAG: u32 = 0x4000_0000;
 const NAME_DIR_ATTRIBUTES_SECURITY: u32 = 0x0000_0107;
-const IO_INCOMPLETE: i32 = 996;
+const WAIT_OBJECT_0: u32 = 0;
+const WAIT_TIMEOUT: u32 = 258;
 const IO_PENDING: i32 = 997;
 const QUEUE_CAPACITY: usize = 8;
-const POLL: Duration = Duration::from_millis(50);
+const WAIT_MS: u32 = 50;
+const POLL: Duration = Duration::from_millis(WAIT_MS as u64);
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 
 #[repr(C)]
@@ -50,6 +53,14 @@ struct Overlapped {
 
 #[link(name = "kernel32")]
 extern "system" {
+    fn CreateEventW(
+        attributes: *mut c_void,
+        manual_reset: i32,
+        initial: i32,
+        name: *const u16,
+    ) -> *mut c_void;
+    fn ResetEvent(event: *mut c_void) -> i32;
+    fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
     fn ReadDirectoryChangesW(
         handle: *mut c_void,
         buffer: *mut c_void,
@@ -71,6 +82,7 @@ extern "system" {
 
 struct Operation {
     directory: File,
+    completion: OwnedHandle,
     // DWORD-aligned, pinned by Box allocation for the lifetime of each I/O.
     buffer: Box<[UnsafeCell<u32>]>,
     overlapped: Box<UnsafeCell<Overlapped>>,
@@ -91,9 +103,17 @@ impl Operation {
         {
             return Err(ChangeError::RefreshRequired);
         }
+        // SAFETY: Unnamed manual-reset event, initially clear, no inheritance.
+        let event = unsafe { CreateEventW(null_mut(), 1, 0, std::ptr::null()) };
+        if event.is_null() {
+            return Err(ChangeError::RefreshRequired);
+        }
+        // SAFETY: CreateEventW returned a new handle. Only this owner closes it.
+        let completion = unsafe { OwnedHandle::from_raw_handle(event) };
         Ok((
             Self {
                 directory,
+                completion,
                 buffer: (0..NOTIFY_BYTES / 4)
                     .map(|_| UnsafeCell::new(0))
                     .collect::<Vec<_>>()
@@ -109,7 +129,15 @@ impl Operation {
         if self.pending {
             return Err(ChangeError::RefreshRequired);
         }
-        *self.overlapped.get_mut() = Overlapped::default();
+        let event = self.completion.as_raw_handle();
+        // SAFETY: No previous request is pending and this event is private.
+        if unsafe { ResetEvent(event) } == 0 {
+            return Err(ChangeError::RefreshRequired);
+        }
+        *self.overlapped.get_mut() = Overlapped {
+            event: event as usize,
+            ..Overlapped::default()
+        };
         // SAFETY: One overlapped I/O on this handle; both allocations remain
         // alive and unmoved until completion is observed. No callback.
         let result = unsafe {
@@ -131,7 +159,19 @@ impl Operation {
         Ok(())
     }
 
-    fn poll(&mut self) -> Result<Option<DirtyBatch>, ChangeError> {
+    // @dev-id TDS-WATCH-018
+    // @purpose Wake on this operation's completion without delaying notifications.
+    // @contract Timeout preserves the pending request for cancellation or retry.
+    fn wait_batch(&mut self) -> Result<Option<DirtyBatch>, ChangeError> {
+        if !self.pending {
+            return Err(ChangeError::RefreshRequired);
+        }
+        // SAFETY: This worker owns the event until after the pending I/O drains.
+        match unsafe { WaitForSingleObject(self.completion.as_raw_handle(), WAIT_MS) } {
+            WAIT_OBJECT_0 => {}
+            WAIT_TIMEOUT => return Ok(None),
+            _ => return Err(ChangeError::RefreshRequired),
+        }
         let mut returned = 0;
         // SAFETY: The current operation owns a live directory/OVERLAPPED; the
         // nonblocking call reports completion before we access the buffer.
@@ -144,9 +184,6 @@ impl Operation {
             )
         };
         if result == 0 {
-            if std::io::Error::last_os_error().raw_os_error() == Some(IO_INCOMPLETE) {
-                return Ok(None);
-            }
             // Drop still cancels/drains on any unexpected completion failure.
             return Err(ChangeError::RefreshRequired);
         }
@@ -222,13 +259,14 @@ fn monitor(
             }
             last_check = Instant::now();
         }
-        if let Some(batch) = io.poll()? {
+        if let Some(batch) = io.wait_batch()? {
+            if cancel.load(Ordering::Acquire) {
+                return Ok(());
+            }
             io.arm()?;
             if sender.try_send(batch).is_err() {
                 return Err(ChangeError::RefreshRequired);
             }
-        } else {
-            std::thread::sleep(POLL);
         }
     }
 }
