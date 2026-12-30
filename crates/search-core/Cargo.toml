@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MPL-2.0
+# Dosya Yolu: REPO_ROOT/crates/search-core/Cargo.toml
+# Amac: Portable kutuphane paketini tanimlar.
+# Modul - TOML
+# Version: 0.1.0
+# Aciklama: Harici bagimlilik yok.
+# Bagimli Oldugu Katman: Build
+
+[package]
+name = "turkuaz-search-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[[bench]]
+name = "compact_index"
+harness = false

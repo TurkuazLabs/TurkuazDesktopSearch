@@ -1,0 +1,10 @@
+# Dosya Yolu: REPO_ROOT/.gitignore
+# Amac: Uretilen yerel dosyalari Git disinda tutar.
+# Modul - Git Ignore
+# Version: 0.1.0
+# Aciklama: Build ve tanilama ciktilari.
+# Bagimli Oldugu Katman: Build
+
+/target/
+/logs/
+*.pdb
